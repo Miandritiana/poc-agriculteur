@@ -7,6 +7,7 @@ from app.db.database import get_supabase_client
 
 router = APIRouter()
 
+
 class ParcelleSchema(BaseModel):
     id: Optional[str] = None
     exploitation_id: Optional[str] = None
@@ -18,11 +19,13 @@ class ParcelleSchema(BaseModel):
     synced: Optional[bool] = False
     updated_at: Optional[str] = None
 
+
 @router.get("/parcelles")
 def get_parcelles():
     supabase = get_supabase_client()
     response = supabase.table("parcelles").select("*").execute()
     return response.data
+
 
 @router.post("/parcelles")
 def create_parcelle(parcelle: ParcelleSchema):

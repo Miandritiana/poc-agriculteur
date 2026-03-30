@@ -7,6 +7,7 @@ from app.db.database import get_supabase_client
 
 router = APIRouter()
 
+
 class InterventionSchema(BaseModel):
     id: Optional[str] = None
     exploitation_id: Optional[str] = None
@@ -20,11 +21,13 @@ class InterventionSchema(BaseModel):
     surface_traitee: Optional[float] = None
     updated_at: Optional[str] = None
 
+
 @router.get("/interventions")
 def get_interventions():
     supabase = get_supabase_client()
     response = supabase.table("interventions").select("*").execute()
     return response.data
+
 
 @router.post("/interventions")
 def create_intervention(intervention: InterventionSchema):

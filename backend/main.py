@@ -15,6 +15,7 @@ app.add_middleware(
 app.include_router(parcelles.router)
 app.include_router(interventions.router)
 
+
 @app.get("/")
 def read_root():
     return {"message": "FieldLog Pro API is running 🚀"}
