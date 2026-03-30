@@ -1,65 +1,87 @@
-import Image from "next/image";
+'use client'
+
+import { useSync } from '@/hooks/use-sync'
+import dynamic from 'next/dynamic'
+import { useRouter } from 'next/navigation'
+import { Pill, BarChart2, FileText, User, Wifi, WifiOff, Loader2, AlertCircle, Tractor } from 'lucide-react'
+
+const Map = dynamic(() => import('@/components/Map'), { ssr: false })
 
 export default function Home() {
+  const { status } = useSync()
+  const router = useRouter()
+
+  const syncColors: Record<string, string> = {
+    synced: '#4ade80',
+    pending: '#facc15',
+    syncing: '#60a5fa',
+    error: '#f87171',
+  }
+
+  const syncLabels: Record<string, string> = {
+    synced: 'Synced',
+    pending: 'Pending',
+    syncing: 'Syncing...',
+    error: 'Sync Error',
+  }
+
+  const SyncIcon = {
+    synced: Wifi,
+    pending: WifiOff,
+    syncing: Loader2,
+    error: AlertCircle,
+  }[status]
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <main className="flex flex-col h-screen bg-[#1a1a1a] text-white">
+      {/* Header */}
+      <div className="flex items-center justify-between px-4 py-3 bg-[#1a1a1a] z-10">
+        <div className="flex items-center gap-2">
+          <Tractor size={20} className="text-green-400" />
+          <span className="font-bold text-white tracking-wide">FIELDLOG PRO</span>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
+        <div className="flex items-center gap-3">
+          <div className="flex items-center gap-1 bg-[#2a2a2a] px-3 py-1 rounded-full text-xs">
+            <span
+              className="w-2 h-2 rounded-full"
+              style={{ backgroundColor: syncColors[status] }}
             />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+            <SyncIcon size={12} className="text-gray-300" />
+            <span className="text-gray-300">{syncLabels[status]}</span>
+          </div>
+          <User size={20} className="text-gray-400" />
         </div>
-      </main>
-    </div>
-  );
+      </div>
+
+      {/* Map — fix height */}
+      <div className="flex-1 relative overflow-hidden">
+        <Map />
+      </div>
+
+      {/* Bottom navigation */}
+      <div className="flex justify-around items-center px-4 py-3 bg-[#1a1a1a] border-t border-[#2a2a2a]">
+        <button
+          onClick={() => router.push('/intervention')}
+          className="flex flex-col items-center gap-1 text-gray-400 hover:text-white"
+        >
+          <Pill size={20} />
+          <span className="text-xs">INTERVENTION</span>
+        </button>
+        <button
+          onClick={() => router.push('/ift')}
+          className="flex flex-col items-center gap-1 text-gray-400 hover:text-white"
+        >
+          <BarChart2 size={20} />
+          <span className="text-xs">IFT</span>
+        </button>
+        <button
+          onClick={() => router.push('/export')}
+          className="flex flex-col items-center gap-1 text-gray-400 hover:text-white"
+        >
+          <FileText size={20} />
+          <span className="text-xs">EXPORT</span>
+        </button>
+      </div>
+    </main>
+  )
 }
