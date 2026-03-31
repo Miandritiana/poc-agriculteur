@@ -1,39 +1,38 @@
+'use client'
+
 import { useEffect, useState } from 'react'
-import { syncToBackend } from '@/lib/sync'
+import { getSyncStatus, subscribeSyncStatus, syncToBackend } from '@/lib/sync'
+import { db } from '@/lib/db'
 
 type SyncStatus = 'synced' | 'pending' | 'syncing' | 'error'
 
 export function useSync() {
-  const [status, setStatus] = useState<SyncStatus>('synced')
+  const [status, setStatus] = useState<SyncStatus>(getSyncStatus())
 
   useEffect(() => {
-    const handleOnline = async () => {
-      setStatus('syncing')
-      try {
-        await syncToBackend()
-        setStatus('synced')
-      } catch (e) {
-        setStatus('error')
+    // On mount: check if there are actually pending items and correct the displayed status.
+    // Without this, the UI always starts as "synced" even when there's pending data.
+    const checkInitialState = async () => {
+      const counts = await Promise.all([
+        db.parcelles.filter(r => !r.synced).count(),
+        db.interventions.filter(r => !r.synced).count(),
+      ])
+      const hasPending = counts.some(c => c > 0)
+      if (hasPending) {
+        if (navigator.onLine) {
+          await syncToBackend() // will broadcast status via subscribers
+        } else {
+          setStatus('pending')
+        }
       }
     }
 
-    const handleOffline = () => {
-      setStatus('pending')
-    }
+    checkInitialState()
 
-    window.addEventListener('online', handleOnline)
-    window.addEventListener('offline', handleOffline)
-
-    // Sync every 30 seconds if online
-    const interval = setInterval(() => {
-      if (navigator.onLine) handleOnline()
-    }, 30000)
-
-    return () => {
-      window.removeEventListener('online', handleOnline)
-      window.removeEventListener('offline', handleOffline)
-      clearInterval(interval)
-    }
+    // Subscribe to status changes broadcast from sync.ts
+    // (startAutoSync is called once at app level from Navbar — no need to restart it here)
+    const unsubscribe = subscribeSyncStatus(setStatus)
+    return unsubscribe
   }, [])
 
   return { status }

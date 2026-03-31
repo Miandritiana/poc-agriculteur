@@ -2,44 +2,90 @@ import { db } from './db'
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000'
 
+type SyncStatus = 'synced' | 'pending' | 'syncing' | 'error'
+
+let _status: SyncStatus = 'synced'
+let _listeners: ((s: SyncStatus) => void)[] = []
+
+export function getSyncStatus() {
+  return _status
+}
+
+export function subscribeSyncStatus(fn: (s: SyncStatus) => void) {
+  _listeners.push(fn)
+  return () => { _listeners = _listeners.filter(l => l !== fn) }
+}
+
+function setStatus(s: SyncStatus) {
+  _status = s
+  _listeners.forEach(l => l(s))
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function syncTable<T extends { id?: string; synced: boolean }>(
+  table: import('dexie').Table<T, any>,
+  endpoint: string
+) {
+  // Use filter() instead of where().equals(0) — Dexie stores booleans as booleans,
+  // not numbers, so equals(0) never matches false.
+  const unsynced = await table.filter(r => !r.synced).toArray()
+  for (const record of unsynced) {
+    const res = await fetch(`${API_URL}/${endpoint}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(record),
+    })
+    if (!res.ok) throw new Error(`${endpoint} sync failed: ${res.status}`)
+    // Cast to `any` — Dexie's UpdateSpec generic doesn't accept Partial<T> directly
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await (table.update as any)(record.id!, { synced: true })
+  }
+}
+
 export async function syncToBackend() {
-  if (!navigator.onLine) return
-
-  // Sync parcelles
-  const unsyncedParcelles = await db.parcelles
-    .where('synced')
-    .equals(0)
-    .toArray()
-
-  for (const parcelle of unsyncedParcelles) {
-    try {
-      await fetch(`${API_URL}/parcelles`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(parcelle),
-      })
-      await db.parcelles.update(parcelle.id!, { synced: true })
-    } catch (e) {
-      console.error('Sync parcelle failed', e)
-    }
+  if (!navigator.onLine) {
+    setStatus('pending')
+    return
   }
 
-  // Sync interventions
-  const unsyncedInterventions = await db.interventions
-    .where('synced')
-    .equals(0)
-    .toArray()
+  const counts = await Promise.all([
+    db.parcelles.filter(r => !r.synced).count(),
+    db.interventions.filter(r => !r.synced).count(),
+  ])
 
-  for (const intervention of unsyncedInterventions) {
-    try {
-      await fetch(`${API_URL}/interventions`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(intervention),
-      })
-      await db.interventions.update(intervention.id!, { synced: true })
-    } catch (e) {
-      console.error('Sync intervention failed', e)
-    }
+  if (counts.every(c => c === 0)) {
+    setStatus('synced')
+    return
   }
+
+  setStatus('syncing')
+
+  try {
+    await syncTable(db.parcelles, 'parcelles')
+    await syncTable(db.interventions, 'interventions')
+    // produits + stock backend endpoints come in Chantier 3 — skip for now
+    setStatus('synced')
+  } catch (e) {
+    console.error('Sync failed', e)
+    setStatus('error')
+  }
+}
+
+let _interval: ReturnType<typeof setInterval> | null = null
+
+export function startAutoSync() {
+  if (typeof window === 'undefined') return
+
+  syncToBackend()
+  _interval = setInterval(syncToBackend, 30_000)
+
+  window.addEventListener('online', () => {
+    setStatus('syncing')
+    syncToBackend()
+  })
+  window.addEventListener('offline', () => setStatus('pending'))
+}
+
+export function stopAutoSync() {
+  if (_interval) clearInterval(_interval)
 }
