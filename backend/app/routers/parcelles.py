@@ -1,9 +1,10 @@
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from typing import Optional, Any
 from uuid import uuid4, UUID
 from datetime import datetime, timezone
 from app.db.database import get_supabase_client
+import json
 
 
 router = APIRouter()
@@ -19,6 +20,19 @@ def valid_uuid(val: Optional[Any]) -> str:
         return str(uuid4())
 
 
+class ParcelleCreate(BaseModel):
+    id: Optional[str] = None
+    exploitation_id: Optional[str] = None
+    user_id: Optional[str] = None
+    nom: str
+    culture: Optional[str] = None
+    surface_ha: Optional[float] = None
+    geojson: Optional[Any] = None
+
+    class Config:
+        extra = "allow"
+
+
 @router.get("/parcelles")
 def get_parcelles():
     try:
@@ -30,27 +44,30 @@ def get_parcelles():
 
 
 @router.post("/parcelles")
-async def create_parcelle(request: Request):
-    try:
-        raw = await request.json()
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Invalid JSON: {e}")
-
-    nom = (raw.get("nom") or "").strip()
+def create_parcelle(body: ParcelleCreate):
+    nom = (body.nom or "").strip()
     if not nom:
         raise HTTPException(status_code=400, detail="'nom' is required")
 
     try:
         supabase = get_supabase_client()
 
+        # Normalize geojson: if it's a string, parse it
+        geojson = body.geojson
+        if isinstance(geojson, str):
+            try:
+                geojson = json.loads(geojson)
+            except Exception:
+                geojson = None
+
         data = {
-            "id": valid_uuid(raw.get("id")),
-            "exploitation_id": raw.get("exploitation_id"),
-            "user_id": raw.get("user_id"),
+            "id": valid_uuid(body.id),
+            "exploitation_id": body.exploitation_id,
+            "user_id": body.user_id,
             "nom": nom,
-            "culture": raw.get("culture"),
-            "surface_ha": float(raw["surface_ha"]) if raw.get("surface_ha") is not None else None,
-            "geojson": raw.get("geojson"),
+            "culture": body.culture,
+            "surface_ha": body.surface_ha,
+            "geojson": geojson,
             "updated_at": datetime.now(timezone.utc).isoformat(),
             # synced is NOT sent to Supabase — client-side only
         }
@@ -62,4 +79,4 @@ async def create_parcelle(request: Request):
         return response.data
 
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e))

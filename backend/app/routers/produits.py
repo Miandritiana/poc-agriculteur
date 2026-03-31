@@ -20,26 +20,35 @@ def valid_uuid(val: Optional[Any]) -> str:
         return str(uuid4())
 
 
-# ── GET all ──────────────────────────────────────────────────────────────────
+# -- GET all --------------------------------------------------------------
 @router.get("/")
 def get_produits():
     try:
         supabase = get_supabase_client()
-        response = supabase.table("produits").select("*").order("nom_commercial").execute()
+        response = (
+            supabase.table("produits")
+            .select("*")
+            .order("nom_commercial")
+            .execute()
+        )
         return response.data
     except Exception as e:
         logger.error(traceback.format_exc())
         raise HTTPException(status_code=500, detail=str(e))
 
 
-# ── GET by AMM ───────────────────────────────────────────────────────────────
+# -- GET by AMM -----------------------------------------------------------
 @router.get("/amm/{amm}")
 def get_produit_by_amm(amm: str):
     try:
         supabase = get_supabase_client()
-        response = supabase.table("produits").select("*").eq("amm", amm).execute()
+        response = (
+            supabase.table("produits").select("*").eq("amm", amm).execute()
+        )
         if not response.data:
-            raise HTTPException(status_code=404, detail=f"Produit AMM {amm} non trouvé")
+            raise HTTPException(
+                status_code=404, detail=f"Produit AMM {amm} non trouvé"
+            )
         return response.data[0]
     except HTTPException:
         raise
@@ -48,12 +57,17 @@ def get_produit_by_amm(amm: str):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-# ── GET by ID ────────────────────────────────────────────────────────────────
+# -- GET by ID ------------------------------------------------------------
 @router.get("/{produit_id}")
 def get_produit(produit_id: str):
     try:
         supabase = get_supabase_client()
-        response = supabase.table("produits").select("*").eq("id", produit_id).execute()
+        response = (
+            supabase.table("produits")
+            .select("*")
+            .eq("id", produit_id)
+            .execute()
+        )
         if not response.data:
             raise HTTPException(status_code=404, detail="Produit non trouvé")
         return response.data[0]
@@ -64,7 +78,7 @@ def get_produit(produit_id: str):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-# ── POST create ──────────────────────────────────────────────────────────────
+# POST create
 @router.post("/")
 async def create_produit(request: Request):
     try:
@@ -81,7 +95,11 @@ async def create_produit(request: Request):
             "substance_active": raw.get("substance_active"),
             "type_produit": raw.get("type_produit"),
             "culture_cible": raw.get("culture_cible"),
-            "dose_homologuee": float(raw["dose_homologuee"]) if raw.get("dose_homologuee") is not None else None,
+            "dose_homologuee": (
+                float(raw["dose_homologuee"])
+                if raw.get("dose_homologuee") is not None
+                else None
+            ),
             "unite": raw.get("unite"),
             "ift_reference": float(raw.get("ift_reference", 1.0)),
             "updated_at": datetime.utcnow().isoformat(),
@@ -94,7 +112,7 @@ async def create_produit(request: Request):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-# ── PUT update ───────────────────────────────────────────────────────────────
+# -- PUT update -----------------------------------------------------------
 @router.put("/{produit_id}")
 async def update_produit(produit_id: str, request: Request):
     try:
@@ -107,7 +125,12 @@ async def update_produit(produit_id: str, request: Request):
         raw["updated_at"] = datetime.utcnow().isoformat()
         raw.pop("id", None)
         raw.pop("synced", None)
-        response = supabase.table("produits").update(raw).eq("id", produit_id).execute()
+        response = (
+            supabase.table("produits")
+            .update(raw)
+            .eq("id", produit_id)
+            .execute()
+        )
         if not response.data:
             raise HTTPException(status_code=404, detail="Produit non trouvé")
         return response.data[0]
@@ -118,7 +141,7 @@ async def update_produit(produit_id: str, request: Request):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-# ── DELETE ───────────────────────────────────────────────────────────────────
+# -- DELETE ---------------------------------------------------------------
 @router.delete("/{produit_id}")
 def delete_produit(produit_id: str):
     try:
@@ -127,4 +150,4 @@ def delete_produit(produit_id: str):
         return {"message": "Produit supprimé"}
     except Exception as e:
         logger.error(traceback.format_exc())
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e))

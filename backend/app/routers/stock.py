@@ -25,7 +25,9 @@ def valid_uuid(val: Optional[Any]) -> str:
 def get_stock(exploitation_id: Optional[str] = None):
     try:
         supabase = get_supabase_client()
-        query = supabase.table("stock").select("*, produits(nom_commercial, substance_active, type_produit)")
+        query = supabase.table("stock").select(
+            "*, produits(nom_commercial, substance_active, type_produit)"
+        )
         if exploitation_id:
             query = query.eq("exploitation_id", exploitation_id)
         response = query.order("updated_at", desc=True).execute()
@@ -40,7 +42,9 @@ def get_stock(exploitation_id: Optional[str] = None):
 def get_stock_item(stock_id: str):
     try:
         supabase = get_supabase_client()
-        response = supabase.table("stock").select("*").eq("id", stock_id).execute()
+        response = (
+            supabase.table("stock").select("*").eq("id", stock_id).execute()
+        )
         if not response.data:
             raise HTTPException(status_code=404, detail="Stock non trouvé")
         return response.data[0]
@@ -67,7 +71,11 @@ async def create_stock(request: Request):
             "user_id": raw.get("user_id"),
             "produit_amm": raw.get("produit_amm"),
             "produit_nom": raw.get("produit_nom"),
-            "quantite": float(raw["quantite"]) if raw.get("quantite") is not None else None,
+            "quantite": (
+                float(raw["quantite"])
+                if raw.get("quantite") is not None
+                else None
+            ),
             "unite": raw.get("unite"),
             "date_achat": raw.get("date_achat"),
             "date_expiration": raw.get("date_expiration"),
@@ -95,7 +103,9 @@ async def update_stock(stock_id: str, request: Request):
         raw["updated_at"] = datetime.utcnow().isoformat()
         raw.pop("id", None)
         raw.pop("synced", None)
-        response = supabase.table("stock").update(raw).eq("id", stock_id).execute()
+        response = (
+            supabase.table("stock").update(raw).eq("id", stock_id).execute()
+        )
         if not response.data:
             raise HTTPException(status_code=404, detail="Stock non trouvé")
         return response.data[0]
@@ -115,4 +125,4 @@ def delete_stock(stock_id: str):
         return {"message": "Stock supprimé"}
     except Exception as e:
         logger.error(traceback.format_exc())
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e))

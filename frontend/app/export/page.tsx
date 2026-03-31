@@ -1,13 +1,12 @@
 'use client'
 
 import { useState } from 'react'
+import { jsPDF } from 'jspdf'
+import autoTable from 'jspdf-autotable'
 import { computeIFTExploitation, IFTExploitationResult } from '@/lib/ift'
 import { FileText, BarChart2, Download, Loader2 } from 'lucide-react'
 
 async function generateRegistrePDF(result: IFTExploitationResult) {
-  // Dynamic import — jsPDF is large, only load when needed
-  const { jsPDF } = await import('jspdf')
-  const { default: autoTable } = await import('jspdf-autotable')
 
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' })
   const today = new Date().toLocaleDateString('fr-FR')
@@ -56,7 +55,7 @@ async function generateRegistrePDF(result: IFTExploitationResult) {
   })
 
   // ── Footer ─────────────────────────────────────────────────────────────
-  const pageCount = (doc as any).internal.getNumberOfPages()
+  const pageCount = (doc as unknown as { internal: { getNumberOfPages: () => number } }).internal.getNumberOfPages()
   for (let i = 1; i <= pageCount; i++) {
     doc.setPage(i)
     doc.setFontSize(7)
@@ -71,9 +70,6 @@ async function generateRegistrePDF(result: IFTExploitationResult) {
 }
 
 async function generateRapportIFT(result: IFTExploitationResult) {
-  const { jsPDF } = await import('jspdf')
-  const { default: autoTable } = await import('jspdf-autotable')
-
   const doc = new jsPDF({ unit: 'mm', format: 'a4' })
   const today = new Date().toLocaleDateString('fr-FR')
 
@@ -130,7 +126,7 @@ async function generateRapportIFT(result: IFTExploitationResult) {
   })
 
   // ── IFT formula ────────────────────────────────────────────────────────
-  const finalY = (doc as any).lastAutoTable.finalY + 8
+  const finalY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 8
   doc.setFontSize(7.5)
   doc.setTextColor(100)
   doc.setFont('helvetica', 'italic')
@@ -243,7 +239,7 @@ export default function ExportPage() {
             <div>
               <h2 className="font-semibold text-gray-800">Rapport IFT</h2>
               <p className="text-xs text-gray-400 mt-0.5">
-                Synthèse de l'Indice de Fréquence de Traitement par parcelle et pour l'ensemble de l'exploitation.
+                Synthèse de l&apos;Indice de Fréquence de Traitement par parcelle et pour l&apos;ensemble de l&apos;exploitation.
               </p>
             </div>
           </div>
@@ -261,7 +257,7 @@ export default function ExportPage() {
 
         {/* Info */}
         <div className="bg-gray-100 rounded-xl px-4 py-3 text-xs text-gray-500">
-          Les PDF sont générés directement sur votre appareil — <strong>fonctionne hors connexion</strong>. Aucune donnée n'est envoyée à un serveur.
+          Les PDF sont générés directement sur votre appareil — <strong>fonctionne hors connexion</strong>. Aucune donnée n&apos;est envoyée à un serveur.
         </div>
       </div>
     </div>

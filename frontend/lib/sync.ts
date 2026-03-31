@@ -21,9 +21,8 @@ function setStatus(s: SyncStatus) {
   _listeners.forEach(l => l(s))
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function syncTable<T extends { id?: string; synced: boolean }>(
-  table: import('dexie').Table<T, any>,
+  table: import('dexie').Table<T, import('dexie').IndexableType>,
   endpoint: string
 ) {
   // Use filter() instead of where().equals(0) — Dexie stores booleans as booleans,
@@ -40,7 +39,11 @@ async function syncTable<T extends { id?: string; synced: boolean }>(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     })
-    if (!res.ok) throw new Error(`${endpoint} sync failed: ${res.status}`)
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => '(no body)')
+      console.error(`${endpoint} 422 detail:`, errBody, 'payload:', JSON.stringify(payload))
+      throw new Error(`${endpoint} sync failed: ${res.status}`)
+    }
     // Cast to `any` — Dexie's UpdateSpec generic doesn't accept Partial<T> directly
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     await (table.update as any)(record.id!, { synced: true })

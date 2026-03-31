@@ -48,7 +48,7 @@ export default function InterventionPage() {
 
   // Load parcelles from IndexedDB
   useEffect(() => {
-    db.parcelles.toArray().then(rows => setParcelles(rows as any))
+    db.parcelles.toArray().then(rows => setParcelles(rows as Parcelle[]))
   }, [])
 
   // Product search
@@ -248,7 +248,7 @@ export default function InterventionPage() {
             <div className="relative mb-2">
               <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">🔍</span>
               <input
-                className="w-full border border-gray-200 rounded-xl pl-8 pr-4 py-2.5 text-sm focus:outline-none focus:border-green-400"
+                className="w-full border border-gray-200 rounded-xl pl-8 pr-4 py-2.5 text-sm text-gray-900 bg-white placeholder:text-gray-400 focus:outline-none focus:border-green-400"
                 placeholder="Rechercher par nom ou substance active..."
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}

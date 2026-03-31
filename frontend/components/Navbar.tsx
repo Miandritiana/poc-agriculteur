@@ -10,6 +10,7 @@ const links = [
   { href: '/',             label: '🏠 Accueil' },
   { href: '/map',          label: '🗺️ Carte'   },
   { href: '/intervention', label: '💊 Intervention' },
+  { href: '/ift',          label: '📊 IFT'     },
   { href: '/export',       label: '📄 Export'  },
 ]
 

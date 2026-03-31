@@ -1,4 +1,6 @@
-from sqlalchemy import Column, String, Float, Boolean, DateTime, ForeignKey, JSON, Text
+from sqlalchemy import (
+    Column, String, Float, Boolean, DateTime, ForeignKey, JSON, Text
+)
 from sqlalchemy.orm import declarative_base
 from sqlalchemy.dialects.postgresql import UUID
 import uuid
@@ -28,7 +30,9 @@ class Intervention(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     exploitation_id = Column(String, nullable=True)
     user_id = Column(String, nullable=True)
-    parcelle_id = Column(UUID(as_uuid=True), ForeignKey("parcelles.id"), nullable=True)
+    parcelle_id = Column(
+        UUID(as_uuid=True), ForeignKey("parcelles.id"), nullable=True
+    )
     date_intervention = Column(String, nullable=True)
     produit_nom = Column(String, nullable=True)
     produit_amm = Column(String, nullable=True)
@@ -46,7 +50,8 @@ class Produit(Base):
     amm = Column(String, unique=True, nullable=False, index=True)
     nom_commercial = Column(String, nullable=False)
     substance_active = Column(String, nullable=True)
-    type_produit = Column(String, nullable=True)   # herbicide | fongicide | insecticide | autre
+    type_produit = Column(String, nullable=True)
+    # herbicide | fongicide | insecticide | autre
     culture_cible = Column(Text, nullable=True)
     dose_homologuee = Column(Float, nullable=True)
     unite = Column(String, nullable=True)          # L/ha | kg/ha | g/ha
@@ -67,4 +72,4 @@ class Stock(Base):
     date_achat = Column(String, nullable=True)
     date_expiration = Column(String, nullable=True)
     lot = Column(String, nullable=True)
-    updated_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow)

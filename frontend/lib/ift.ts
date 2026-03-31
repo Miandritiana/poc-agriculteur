@@ -5,7 +5,7 @@
  * Isolated in its own module so it can be reused as-is in React Native V1.
  */
 
-import { db, Intervention, Parcelle } from './db'
+import { db, Intervention } from './db'
 
 export interface IFTIntervention {
   id: string
@@ -55,9 +55,7 @@ export async function computeIFTExploitation(
     db.interventions.filter(i => i.exploitation_id === exploitation_id).toArray(),
   ])
 
-  const parcelleMap = new Map<string, Parcelle>(
-    parcelles.map(p => [String(p.id), p])
-  )
+
 
   // Group interventions by parcelle_id
   const byParcelle = new Map<string, Intervention[]>()

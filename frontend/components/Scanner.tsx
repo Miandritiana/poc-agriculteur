@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import type { BrowserMultiFormatReader } from '@zxing/library'
 
 interface ScannerProps {
   onScan: (code: string) => void
@@ -12,7 +13,7 @@ export function Scanner({ onScan, onClose }: ScannerProps) {
   const [error, setError] = useState<string | null>(null)
   const [scanning, setScanning] = useState(true)
   const streamRef = useRef<MediaStream | null>(null)
-  const readerRef = useRef<any>(null)
+  const readerRef = useRef<BrowserMultiFormatReader | null>(null)
 
   useEffect(() => {
     let active = true
@@ -20,7 +21,7 @@ export function Scanner({ onScan, onClose }: ScannerProps) {
     async function startScanner() {
       try {
         // Dynamic import to avoid SSR issues
-        const { BrowserMultiFormatReader, NotFoundException } = await import('@zxing/library')
+        const { BrowserMultiFormatReader } = await import('@zxing/library')
 
         const reader = new BrowserMultiFormatReader()
         readerRef.current = reader
@@ -51,11 +52,12 @@ export function Scanner({ onScan, onClose }: ScannerProps) {
               setScanning(false)
               onScan(result.getText())
             }
-          } catch (e: any) {
-            if (e?.name !== 'NotFoundException' && active) {
+          } catch (e: unknown) {
+            const err = e as { name?: string; message?: string }
+            if (err?.name !== 'NotFoundException' && active) {
               // NotFoundException just means no barcode in frame yet — keep looping
-              if (e?.message && !e.message.includes('No MultiFormat Readers')) {
-                console.warn('Scanner decode error', e)
+              if (err?.message && !err.message.includes('No MultiFormat Readers')) {
+                console.warn('Scanner decode error', err)
               }
             }
             if (active) setTimeout(decode, 300)
@@ -63,14 +65,15 @@ export function Scanner({ onScan, onClose }: ScannerProps) {
         }
 
         decode()
-      } catch (e: any) {
+      } catch (e: unknown) {
+        const err = e as { name?: string; message?: string }
         if (active) {
-          if (e?.name === 'NotAllowedError') {
+          if (err?.name === 'NotAllowedError') {
             setError('Accès caméra refusé — autorisez la caméra dans votre navigateur.')
-          } else if (e?.name === 'NotFoundError') {
+          } else if (err?.name === 'NotFoundError') {
             setError('Aucune caméra détectée sur cet appareil.')
           } else {
-            setError(`Erreur caméra: ${e?.message || e}`)
+            setError(`Erreur caméra: ${err?.message || String(err)}`)
           }
         }
       }
