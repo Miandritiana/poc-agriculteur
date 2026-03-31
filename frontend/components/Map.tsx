@@ -169,11 +169,11 @@ export default function Map() {
 
     if (navigator.onLine) {
       try {
-        const url =
-          `https://data.geopf.fr/wfs/ows?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature` +
-          `&TYPENAMES=RPG.LATEST:parcelles_graphiques&OUTPUTFORMAT=application/json` +
-          `&COUNT=100&CQL_FILTER=DWITHIN(geom,POINT(${lng} ${lat}),2000,meters)`
-        const res = await fetch(url)
+        // Use bbox around user position (~2km square) and go through the Next.js
+        // /api/wfs proxy — it handles layer-name fallbacks and avoids browser CORS issues.
+        const delta = 0.018 // ~2 km in degrees
+        const bbox = `${lng - delta},${lat - delta},${lng + delta},${lat + delta}`
+        const res = await fetch(`/api/wfs?bbox=${encodeURIComponent(bbox)}`)
         data = await res.json()
 
         // Cache for offline use
@@ -274,15 +274,15 @@ export default function Map() {
             id: 'drawing-points',
             type: 'circle',
             source: 'drawing',
-          filter: ['==', '$type', 'Point'],
-          paint: {
-            'circle-radius': 5,
-            'circle-color': '#f59e0b',
-            'circle-stroke-width': 2,
-            'circle-stroke-color': '#fff',
-          },
-        })
-      }
+            filter: ['==', '$type', 'Point'],
+            paint: {
+              'circle-radius': 5,
+              'circle-color': '#f59e0b',
+              'circle-stroke-width': 2,
+              'circle-stroke-color': '#fff',
+            },
+          })
+        }
 
         // ── Drawing click handler ─────────────────────────────────────
         map.current!.on('click', e => {

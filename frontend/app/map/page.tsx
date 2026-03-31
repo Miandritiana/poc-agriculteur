@@ -1,13 +1,363 @@
 'use client'
 
-import dynamic from 'next/dynamic'
+import { useEffect, useRef, useState, useCallback } from 'react'
+import { db } from '@/lib/db'
+import { v4 as uuidv4 } from 'uuid'
+import { area as turfArea, polygon as turfPolygon } from '@turf/turf'
 
-const Map = dynamic(() => import('@/components/Map'), { ssr: false })
+interface SaveModalState {
+  open: boolean
+  geojson: object | null
+  surface_ha: number
+}
+
+const EXPLOITATION_ID = 'default-exploitation'
+const USER_ID = 'default-user'
+
+// Multiple tile sources as fallback
+const TILE_SOURCES = [
+  'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+  'https://a.tile.openstreetmap.org/{z}/{x}/{y}.png',
+  'https://b.tile.openstreetmap.org/{z}/{x}/{y}.png',
+]
 
 export default function MapPage() {
+  const mapContainer = useRef<HTMLDivElement>(null)
+  const mapRef = useRef<any>(null)
+  const drawRef = useRef<any>(null)
+  const [status, setStatus] = useState<'idle' | 'loading' | 'error'>('idle')
+  const [modal, setModal] = useState<SaveModalState>({ open: false, geojson: null, surface_ha: 0 })
+  const [nom, setNom] = useState('')
+  const [culture, setCulture] = useState('')
+  const [drawMode, setDrawMode] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const [satellite, setSatellite] = useState(false)
+  const [mapLoaded, setMapLoaded] = useState(false)
+
+  useEffect(() => {
+    let map: any
+    let draw: any
+
+    async function initMap() {
+      const maplibregl = (await import('maplibre-gl')).default
+      await import('maplibre-gl/dist/maplibre-gl.css')
+      const MapboxDraw = (await import('@mapbox/mapbox-gl-draw')).default
+      await import('@mapbox/mapbox-gl-draw/dist/mapbox-gl-draw.css')
+
+      if (!mapContainer.current) return
+
+      map = new maplibregl.Map({
+        container: mapContainer.current,
+        style: {
+          version: 8,
+          glyphs: 'https://fonts.openmaptiles.org/{fontstack}/{range}.pbf',
+          sources: {
+            osm: {
+              type: 'raster',
+              tiles: TILE_SOURCES,
+              tileSize: 256,
+              attribution: '© OpenStreetMap',
+              maxzoom: 19,
+            },
+            'ign-satellite': {
+              type: 'raster',
+              tiles: [
+                'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0' +
+                '&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&FORMAT=image/jpeg' +
+                '&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}',
+              ],
+              tileSize: 256,
+              attribution: '© IGN France',
+              maxzoom: 19,
+            },
+          },
+          layers: [
+            { id: 'osm-layer', type: 'raster', source: 'osm', minzoom: 0, maxzoom: 22 },
+            {
+              id: 'ign-satellite-layer',
+              type: 'raster',
+              source: 'ign-satellite',
+              layout: { visibility: 'none' },
+              minzoom: 0,
+              maxzoom: 22,
+            },
+          ],
+        },
+        center: [2.3488, 46.8534],
+        zoom: 5,
+        maxZoom: 20,
+      })
+
+      mapRef.current = map
+
+      draw = new MapboxDraw({
+        displayControlsDefault: false,
+        controls: { polygon: true, trash: true },
+        defaultMode: 'simple_select',
+      })
+      map.addControl(draw as any)
+      drawRef.current = draw
+
+      map.addControl(
+        new maplibregl.GeolocateControl({
+          positionOptions: { enableHighAccuracy: true },
+          trackUserLocation: true,
+          showUserHeading: true,
+        } as any),
+        'top-right'
+      )
+      map.addControl(new maplibregl.NavigationControl(), 'top-right')
+
+      map.on('load', () => {
+        setMapLoaded(true)
+
+        // Show saved parcelles from IndexedDB in blue
+        map.addSource('saved-parcelles', {
+          type: 'geojson',
+          data: { type: 'FeatureCollection', features: [] },
+        })
+        map.addLayer({
+          id: 'saved-fill',
+          type: 'fill',
+          source: 'saved-parcelles',
+          paint: { 'fill-color': '#3b82f6', 'fill-opacity': 0.4 },
+        })
+        map.addLayer({
+          id: 'saved-outline',
+          type: 'line',
+          source: 'saved-parcelles',
+          paint: { 'line-color': '#1d4ed8', 'line-width': 2 },
+        })
+
+        // IGN RPG parcelles (green)
+        map.addSource('rpg-parcels', {
+          type: 'geojson',
+          data: { type: 'FeatureCollection', features: [] },
+        })
+        map.addLayer({
+          id: 'rpg-fill',
+          type: 'fill',
+          source: 'rpg-parcels',
+          paint: { 'fill-color': '#16a34a', 'fill-opacity': 0.3 },
+        })
+        map.addLayer({
+          id: 'rpg-outline',
+          type: 'line',
+          source: 'rpg-parcels',
+          paint: { 'line-color': '#15803d', 'line-width': 2 },
+        })
+
+        map.on('click', 'rpg-fill', (e: any) => {
+          const feature = e.features?.[0]
+          if (!feature) return
+          const surface = feature.properties?.SURF_PARC
+            ? parseFloat(feature.properties.SURF_PARC) / 10000
+            : 0
+          setModal({ open: true, geojson: feature.geometry, surface_ha: Math.round(surface * 100) / 100 })
+        })
+        map.on('mouseenter', 'rpg-fill', () => { map.getCanvas().style.cursor = 'pointer' })
+        map.on('mouseleave', 'rpg-fill', () => { map.getCanvas().style.cursor = '' })
+
+        // Load saved parcelles
+        loadSavedParcelles(map)
+      })
+
+      map.on('moveend', () => {
+        if (map.getZoom() >= 13) fetchRPG(map)
+      })
+
+      map.on('draw.create', (e: any) => {
+        const feature = e.features?.[0]
+        if (!feature) return
+        const area = computeArea(feature.geometry)
+        setModal({ open: true, geojson: feature.geometry, surface_ha: Math.round(area * 100) / 100 })
+        draw.deleteAll()
+        setDrawMode(false)
+      })
+    }
+
+    initMap()
+    return () => { map?.remove() }
+  }, [])
+
+  async function loadSavedParcelles(map: any) {
+    const parcelles = await db.parcelles.toArray()
+    const features = parcelles
+      .filter(p => p.geojson)
+      .map(p => ({ type: 'Feature', geometry: p.geojson, properties: { nom: p.nom } }))
+    const src = map.getSource('saved-parcelles') as any
+    src?.setData({ type: 'FeatureCollection', features })
+  }
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapLoaded) return
+    try {
+      map.setLayoutProperty('osm-layer', 'visibility', satellite ? 'none' : 'visible')
+      map.setLayoutProperty('ign-satellite-layer', 'visibility', satellite ? 'visible' : 'none')
+    } catch (e) { /* style not ready */ }
+  }, [satellite, mapLoaded])
+
+  const fetchRPG = useCallback(async (map: any) => {
+    setStatus('loading')
+    try {
+      const bounds = map.getBounds()
+      const bbox = `${bounds.getWest()},${bounds.getSouth()},${bounds.getEast()},${bounds.getNorth()}`
+      const res = await fetch(`/api/wfs?bbox=${encodeURIComponent(bbox)}`)
+      if (!res.ok) throw new Error(`WFS ${res.status}`)
+      const geojson = await res.json()
+      const src = mapRef.current?.getSource('rpg-parcels') as any
+      src?.setData(geojson)
+      setStatus('idle')
+    } catch (e) {
+      console.error('WFS error', e)
+      setStatus('error')
+    }
+  }, [])
+
+  function computeArea(geometry: any): number {
+    try {
+      if (geometry.type === 'Polygon') {
+        return turfArea(turfPolygon(geometry.coordinates)) / 10000
+      }
+      if (geometry.type === 'MultiPolygon') {
+        return geometry.coordinates.reduce((sum: number, ring: any) =>
+          sum + turfArea(turfPolygon(ring)) / 10000, 0)
+      }
+      return 0
+    } catch {
+      return 0
+    }
+  }
+
+  async function handleSave() {
+    if (!nom || !culture || !modal.geojson) return
+    await db.parcelles.add({
+      id: uuidv4(),
+      exploitation_id: EXPLOITATION_ID,
+      user_id: USER_ID,
+      nom,
+      culture,
+      surface_ha: modal.surface_ha,
+      geojson: modal.geojson,
+      synced: false,
+      updated_at: new Date().toISOString(),
+    })
+    // Refresh blue parcelles on map
+    if (mapRef.current) loadSavedParcelles(mapRef.current)
+    setSaved(true)
+    setTimeout(() => setSaved(false), 2500)
+    setModal({ open: false, geojson: null, surface_ha: 0 })
+    setNom('')
+    setCulture('')
+  }
+
+  function toggleDraw() {
+    if (!drawRef.current) return
+    if (!drawMode) {
+      drawRef.current.changeMode('draw_polygon')
+      setDrawMode(true)
+    } else {
+      drawRef.current.changeMode('simple_select')
+      setDrawMode(false)
+    }
+  }
+
   return (
-    <div className="h-[calc(100vh-3.5rem)]">
-      <Map />
+    <div className="relative w-full h-[calc(100vh-56px)]">
+      <div ref={mapContainer} className="w-full h-full" />
+
+      {/* Layer toggle */}
+      <button
+        onClick={() => setSatellite(s => !s)}
+        className="absolute top-4 left-4 bg-white px-3 py-1.5 rounded-lg shadow text-xs font-medium text-gray-700 z-10"
+      >
+        {satellite ? '🗺️ OSM' : '🛰️ Satellite'}
+      </button>
+
+      {/* IGN RPG button */}
+      <button
+        onClick={() => mapRef.current && fetchRPG(mapRef.current)}
+        className="absolute bottom-32 right-4 bg-white px-3 py-1.5 rounded-lg shadow text-xs font-medium text-gray-700 z-10"
+      >
+        🌾 IGN parcelles
+      </button>
+
+      {status === 'loading' && (
+        <div className="absolute top-14 left-4 bg-white px-3 py-1 rounded shadow text-xs text-gray-600 z-10">
+          Chargement RPG...
+        </div>
+      )}
+      {status === 'error' && (
+        <div className="absolute top-14 left-4 bg-red-100 px-3 py-1 rounded shadow text-xs text-red-600 z-10">
+          IGN hors-ligne
+        </div>
+      )}
+
+      <button
+        onClick={toggleDraw}
+        className={`absolute bottom-20 left-4 px-4 py-2 rounded-lg shadow text-sm font-medium z-10 ${
+          drawMode ? 'bg-orange-500 text-white' : 'bg-white text-gray-700'
+        }`}
+      >
+        {drawMode ? '✏️ Terminer le polygone' : '✏️ Dessiner parcelle'}
+      </button>
+
+      <div className="absolute bottom-10 left-4 text-xs text-white bg-black/50 px-2 py-1 rounded z-10">
+        Zoom 13+ pour parcelles RPG
+      </div>
+
+      {saved && (
+        <div className="absolute top-4 left-1/2 -translate-x-1/2 bg-green-600 text-white px-4 py-2 rounded-lg shadow z-20 text-sm">
+          ✅ Parcelle enregistree
+        </div>
+      )}
+
+      {modal.open && (
+        <div className="absolute inset-0 bg-black/40 flex items-end justify-center pb-8 z-20">
+          <div className="bg-white rounded-xl shadow-xl p-6 w-full max-w-md mx-4">
+            <h2 className="text-lg font-semibold mb-1">Enregistrer la parcelle</h2>
+            <p className="text-sm text-gray-500 mb-4">Surface : ~{modal.surface_ha} ha</p>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Nom</label>
+            <input
+              className="w-full border rounded-lg px-3 py-2 mb-3 text-sm text-gray-900 bg-white placeholder:text-gray-400"
+              placeholder="Ex: Parcelle Nord"
+              value={nom}
+              onChange={e => setNom(e.target.value)}
+            />
+            <label className="block text-sm font-medium text-gray-700 mb-1">Culture</label>
+            <select
+              className="w-full border rounded-lg px-3 py-2 mb-4 text-sm text-gray-900 bg-white"
+              value={culture}
+              onChange={e => setCulture(e.target.value)}
+            >
+              <option value="">-- Selectionner --</option>
+              <option value="ble tendre">Ble tendre</option>
+              <option value="mais">Mais</option>
+              <option value="colza">Colza</option>
+              <option value="orge">Orge</option>
+              <option value="tournesol">Tournesol</option>
+              <option value="prairie">Prairie</option>
+              <option value="autre">Autre</option>
+            </select>
+            <div className="flex gap-3">
+              <button
+                onClick={() => setModal({ open: false, geojson: null, surface_ha: 0 })}
+                className="flex-1 border rounded-lg py-2 text-sm text-gray-600"
+              >
+                Annuler
+              </button>
+              <button
+                onClick={handleSave}
+                disabled={!nom || !culture}
+                className="flex-1 bg-green-600 text-white rounded-lg py-2 text-sm font-medium disabled:opacity-50"
+              >
+                Enregistrer
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

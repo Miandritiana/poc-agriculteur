@@ -30,10 +30,15 @@ async function syncTable<T extends { id?: string; synced: boolean }>(
   // not numbers, so equals(0) never matches false.
   const unsynced = await table.filter(r => !r.synced).toArray()
   for (const record of unsynced) {
+    // Strip the local Dexie auto-increment integer id from the payload.
+    // The backend generates its own UUID; sending an integer id here caused 422
+    // because Pydantic rejected int where it expected Optional[str].
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { id: _localId, ...payload } = record as typeof record & { id?: unknown }
     const res = await fetch(`${API_URL}/${endpoint}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(record),
+      body: JSON.stringify(payload),
     })
     if (!res.ok) throw new Error(`${endpoint} sync failed: ${res.status}`)
     // Cast to `any` — Dexie's UpdateSpec generic doesn't accept Partial<T> directly
@@ -72,9 +77,11 @@ export async function syncToBackend() {
 }
 
 let _interval: ReturnType<typeof setInterval> | null = null
+let _started = false // guard against multiple startAutoSync calls (StrictMode / re-mounts)
 
 export function startAutoSync() {
-  if (typeof window === 'undefined') return
+  if (typeof window === 'undefined' || _started) return
+  _started = true
 
   syncToBackend()
   _interval = setInterval(syncToBackend, 30_000)

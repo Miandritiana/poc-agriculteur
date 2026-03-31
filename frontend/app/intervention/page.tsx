@@ -120,13 +120,14 @@ export default function InterventionPage() {
     setScanError(null)
   }
 
-  // ── IFT preview ───────────────────────────────────────────────────────────
+  // ── IFT preview (CDC formula) ────────────────────────────────────────────
+  // IFT = (dose_appliquée ÷ dose_homologuée) × (surface_traitée ÷ surface_parcelle)
   const ift =
-    selectedProduit && doseAppliquee && surfaceTraitee
+    selectedProduit && doseAppliquee && surfaceTraitee && selectedParcelle?.surface_ha
       ? (
           (parseFloat(doseAppliquee) / selectedProduit.dose_homologuee) *
-          parseFloat(surfaceTraitee)
-        ).toFixed(2)
+          (parseFloat(surfaceTraitee) / selectedParcelle.surface_ha)
+        ).toFixed(3)
       : null
 
   // ── Render: Saved ─────────────────────────────────────────────────────────
@@ -389,7 +390,7 @@ export default function InterventionPage() {
                   <p className="text-xs text-blue-600 font-medium">IFT estimé pour cette intervention</p>
                   <p className="text-2xl font-bold text-blue-700">{ift}</p>
                   <p className="text-xs text-blue-500 mt-0.5">
-                    = ({doseAppliquee} / {selectedProduit.dose_homologuee}) × {surfaceTraitee} ha
+                    = ({doseAppliquee} ÷ {selectedProduit.dose_homologuee}) × ({surfaceTraitee} ÷ {selectedParcelle?.surface_ha} ha)
                   </p>
                 </div>
               )}

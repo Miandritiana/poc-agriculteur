@@ -1,30 +1,46 @@
 import { NextRequest, NextResponse } from 'next/server'
 
-// Proxy for IGN WFS — avoids CORS block on browser direct requests
 export async function GET(req: NextRequest) {
   const bbox = req.nextUrl.searchParams.get('bbox')
   if (!bbox) return NextResponse.json({ error: 'missing bbox' }, { status: 400 })
 
-  const url =
-    `https://data.geopf.fr/wfs/ows?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature` +
-    `&TYPENAMES=AGROENV.ILOTS_ANONYMES&OUTPUTFORMAT=application/json` +
-    `&BBOX=${bbox},EPSG:4326&COUNT=200`
+  // Try multiple IGN WFS layer names — the API changed layer names in 2024
+  const layers = [
+    'AGROENV.ILOTS_ANONYMES',
+    'AGROENV:ILOTS_ANONYMES',
+    'RPG.PARCELLES_GRAPHIQUES',
+  ]
 
-  try {
-    const res = await fetch(url, {
-      headers: { 'User-Agent': 'fieldlog-pro/1.0' },
-    })
-    if (!res.ok) {
-      const text = await res.text()
-      console.error('IGN WFS upstream error', res.status, text)
-      return NextResponse.json({ error: 'upstream error', status: res.status }, { status: 502 })
+  for (const layer of layers) {
+    const url =
+      `https://data.geopf.fr/wfs/ows?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature` +
+      `&TYPENAMES=${layer}&OUTPUTFORMAT=application/json` +
+      `&BBOX=${bbox},EPSG:4326&COUNT=100`
+
+    try {
+      const res = await fetch(url, {
+        headers: { 'User-Agent': 'fieldlog-pro/1.0' },
+        signal: AbortSignal.timeout(8000),
+      })
+
+      if (res.ok) {
+        const data = await res.json()
+        // Check it's actually a valid GeoJSON FeatureCollection
+        if (data?.type === 'FeatureCollection') {
+          return NextResponse.json(data, {
+            headers: { 'Cache-Control': 'public, max-age=3600' },
+          })
+        }
+      }
+    } catch (e) {
+      console.error(`WFS layer ${layer} failed:`, e)
     }
-    const data = await res.json()
-    return NextResponse.json(data, {
-      headers: { 'Cache-Control': 'public, max-age=3600' },
-    })
-  } catch (e) {
-    console.error('IGN WFS proxy error', e)
-    return NextResponse.json({ error: 'proxy error' }, { status: 502 })
   }
+
+  // All layers failed — return empty FeatureCollection (graceful degradation)
+  console.warn('All IGN WFS layers failed for bbox:', bbox)
+  return NextResponse.json(
+    { type: 'FeatureCollection', features: [] },
+    { headers: { 'Cache-Control': 'no-store' } }
+  )
 }
