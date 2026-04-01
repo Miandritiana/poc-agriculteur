@@ -22,6 +22,8 @@ export interface Intervention {
   dose_appliquee: number
   dose_homologuee: number
   surface_traitee: number
+  dar?: number              // Délai Avant Récolte (jours)
+  dre?: number              // Délai de Rentrée (heures)
   synced: boolean
 }
 
@@ -29,6 +31,7 @@ export interface Intervention {
 export interface Produit {
   id?: string
   amm: string               // N° AMM homologation (unique key)
+  gtin?: string             // EAN-13 barcode
   nom_commercial: string
   substance_active: string
   type_produit: string      // herbicide | fongicide | insecticide | etc.
@@ -92,6 +95,24 @@ class FieldLogDB extends Dexie {
       parcelles: '++id, exploitation_id, user_id, synced',
       interventions: '++id, parcelle_id, user_id, exploitation_id, synced',
       produits: '++id, amm, type_produit, synced',
+      stock: '++id, exploitation_id, user_id, produit_amm, synced',
+      parcelles_cache: 'cache_key, cached_at',
+    })
+
+    // version 4 — adds gtin to produits
+    this.version(4).stores({
+      parcelles: '++id, exploitation_id, user_id, synced',
+      interventions: '++id, parcelle_id, user_id, exploitation_id, synced',
+      produits: '++id, amm, gtin, type_produit, synced',
+      stock: '++id, exploitation_id, user_id, produit_amm, synced',
+      parcelles_cache: 'cache_key, cached_at',
+    })
+
+    // version 5 — adds dar and dre to interventions
+    this.version(5).stores({
+      parcelles: '++id, exploitation_id, user_id, synced',
+      interventions: '++id, parcelle_id, user_id, exploitation_id, synced',
+      produits: '++id, amm, gtin, type_produit, synced',
       stock: '++id, exploitation_id, user_id, produit_amm, synced',
       parcelles_cache: 'cache_key, cached_at',
     })

@@ -34,6 +34,8 @@ class InterventionCreate(BaseModel):
     dose_appliquee: Optional[float] = None
     dose_homologuee: Optional[float] = None
     surface_traitee: Optional[float] = None
+    dar: Optional[int] = None
+    dre: Optional[int] = None
     synced: Optional[bool] = None
 
 
@@ -63,6 +65,8 @@ def create_intervention(body: InterventionCreate):
             "dose_appliquee": body.dose_appliquee,
             "dose_homologuee": body.dose_homologuee,
             "surface_traitee": body.surface_traitee,
+            "dar": body.dar,
+            "dre": body.dre,
             # synced is handled by Pydantic but NOT sent to Supabase
         }
 

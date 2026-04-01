@@ -35,6 +35,8 @@ async function generateRegistrePDF(result: IFTExploitationResult) {
         itv.dose_homologuee != null ? String(itv.dose_homologuee) : '—',
         itv.dose_appliquee != null ? String(itv.dose_appliquee) : '—',
         itv.surface_traitee != null ? `${itv.surface_traitee} ha` : '—',
+        itv.dar != null ? `${itv.dar} j` : '—',
+        itv.dre != null ? `${itv.dre} h` : '—',
         itv.ift != null ? itv.ift.toFixed(3) : '—',
       ])
     }
@@ -44,7 +46,7 @@ async function generateRegistrePDF(result: IFTExploitationResult) {
     startY: 22,
     head: [[
       'Date', 'Parcelle', 'Culture', 'Produit', 'N° AMM',
-      'Dose homo.', 'Dose appl.', 'Surface', 'IFT'
+      'Dose h.', 'Dose a.', 'Surface', 'DAR', 'DRE', 'IFT'
     ]],
     body: rows,
     headStyles: { fillColor: [21, 128, 61], fontSize: 8, fontStyle: 'bold' },

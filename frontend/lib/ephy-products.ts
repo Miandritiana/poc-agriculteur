@@ -24,9 +24,14 @@ export async function syncEphyWithBackend() {
   }
 }
 
-/** Quick lookup by AMM number (barcode scan result) */
+/** Quick lookup by AMM number */
 export async function findByAMM(amm: string): Promise<EphyProduit | undefined> {
   return await db.produits.where('amm').equals(amm.trim()).first()
+}
+
+/** Quick lookup by GTIN/EAN number (barcode scan result) */
+export async function findByGTIN(gtin: string): Promise<EphyProduit | undefined> {
+  return await db.produits.where('gtin').equals(gtin.trim()).first()
 }
 
 /** Search by name or substance (partial, case-insensitive) */

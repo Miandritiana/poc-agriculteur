@@ -46,7 +46,7 @@ const pwaConfig = withPWA({
     },
     // ── API calls — network first, fallback to cache ──────────────────
     {
-      urlPattern: /^http:\/\/127\.0\.0\.1:8000\/.*/i,
+      urlPattern: /\/api\/.*/i,
       handler: 'NetworkFirst',
       options: {
         cacheName: 'api-cache',
@@ -65,6 +65,14 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   // Silence the Turbopack/webpack conflict warning from next-pwa
   turbopack: {},
+  logging: {
+    fetches: {
+      fullUrl: true,
+    },
+  },
+  // In Next.js 15+, this might be at the top level or renamed.
+  // The warning suggests 'allowedDevOrigins', let's try top level first.
+  allowedDevOrigins: ['192.168.0.103', 'localhost:3000'],
 }
 
 export default pwaConfig(nextConfig)

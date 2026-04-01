@@ -15,6 +15,8 @@ export interface IFTIntervention {
   dose_appliquee: number
   dose_homologuee: number
   surface_traitee: number
+  dar?: number
+  dre?: number
   ift: number
 }
 
@@ -86,6 +88,8 @@ export async function computeIFTExploitation(
         dose_appliquee: itv.dose_appliquee,
         dose_homologuee: itv.dose_homologuee,
         surface_traitee: itv.surface_traitee,
+        dar: itv.dar,
+        dre: itv.dre,
         ift: Math.round(ift * 1000) / 1000,
       }
     })

@@ -1,5 +1,5 @@
 from sqlalchemy import (
-    Column, String, Float, Boolean, DateTime, ForeignKey, JSON, Text, func
+    Column, String, Integer, Float, Boolean, DateTime, ForeignKey, JSON, Text, func
 )
 from sqlalchemy.orm import declarative_base
 from sqlalchemy.dialects.postgresql import UUID
@@ -38,6 +38,8 @@ class Intervention(Base):
     dose_appliquee = Column(Float, nullable=True)
     dose_homologuee = Column(Float, nullable=True)
     surface_traitee = Column(Float, nullable=True)
+    dar = Column(Integer, nullable=True)  # Délai Avant Récolte (jours)
+    dre = Column(Integer, nullable=True)  # Délai de Rentrée (heures)
     synced = Column(Boolean, default=False)
     created_at = Column(DateTime, server_default=func.now())
     updated_at = Column(DateTime, server_default=func.now())
@@ -48,6 +50,7 @@ class Produit(Base):
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     amm = Column(String, unique=True, nullable=False, index=True)
+    gtin = Column(String, nullable=True, index=True)  # EAN-13 code
     nom_commercial = Column(String, nullable=False)
     substance_active = Column(String, nullable=True)
     type_produit = Column(String, nullable=True)

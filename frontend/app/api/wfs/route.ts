@@ -6,9 +6,11 @@ export async function GET(req: NextRequest) {
 
   // Try multiple IGN WFS layer names — the API changed layer names in 2024
   const layers = [
-    'AGROENV.ILOTS_ANONYMES',
-    'AGROENV:ILOTS_ANONYMES',
-    'RPG.PARCELLES_GRAPHIQUES',
+    'RPG.LATEST:parcelles_graphiques',
+    'RPG.2023:parcelles_graphiques',
+    'RPG.2024:parcelles_graphiques',
+    'RPG.2024:ilots_anonymes',
+    'RPG.2023:ilots_de_reference',
   ]
 
   for (const layer of layers) {

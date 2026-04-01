@@ -72,18 +72,28 @@ async function syncTable<T extends { id?: string; synced: boolean }>(
 
 import { syncEphyWithBackend } from './ephy-products'
 
+async function pullParcelles() {
+  try {
+    const res = await fetch(`${API_URL}/parcelles`)
+    if (!res.ok) throw new Error(`Parcelles pull failed: ${res.status}`)
+    const remoteParcelles: import('./db').Parcelle[] = await res.json()
+    
+    // Merge into local Dexie. Since we use UUIDs from backend, 
+    // bulkPut will update existing or add new.
+    await db.parcelles.bulkPut(remoteParcelles.map((p: import('./db').Parcelle) => ({ ...p, synced: true })))
+    console.log(`Synced ${remoteParcelles.length} parcelles.`)
+  } catch (e) {
+    console.error('Parcelles pull error:', e)
+  }
+}
+
 export async function syncToBackend() {
   if (!navigator.onLine) {
     setStatus('pending')
     return
   }
 
-  await Promise.all([
-    db.parcelles.filter(r => !r.synced).count(),
-    db.interventions.filter(r => !r.synced).count(),
-  ])
-
-  // Always sync E-PHY when online, but only indicate progress if there are other changes
+  // Always sync when online
   setStatus('syncing')
 
   try {
@@ -91,8 +101,11 @@ export async function syncToBackend() {
     await syncTable(db.parcelles, 'parcelles')
     await syncTable(db.interventions, 'interventions')
     
-    // 2. Pull global data (E-PHY)
-    await syncEphyWithBackend()
+    // 2. Pull global data
+    await Promise.all([
+      pullParcelles(),
+      syncEphyWithBackend()
+    ])
     
     setStatus('synced')
   } catch (e) {

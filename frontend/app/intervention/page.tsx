@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react'
 import { db } from '@/lib/db'
 import { v4 as uuidv4 } from 'uuid'
 import BarcodeScannerDynamic from '@/components/BarcodeScannerDynamic'
-import { findByAMM, searchByName, getCommonProduits, EphyProduit } from '@/lib/ephy-products'
+import { findByAMM, findByGTIN, searchByName, getCommonProduits, EphyProduit } from '@/lib/ephy-products'
 
 interface Parcelle {
   id: string
@@ -30,6 +30,8 @@ export default function InterventionPage() {
   const [dateIntervention, setDateIntervention] = useState(new Date().toISOString().split('T')[0])
   const [doseAppliquee, setDoseAppliquee] = useState('')
   const [surfaceTraitee, setSurfaceTraitee] = useState('')
+  const [dar, setDar] = useState('')
+  const [dre, setDre] = useState('')
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
 
@@ -54,13 +56,21 @@ export default function InterventionPage() {
   async function handleScan(code: string) {
     setShowScanner(false)
     setScanError(null)
-    const found = await findByAMM(code)
+    
+    // 1. Try lookup by AMM (exact number)
+    let found = await findByAMM(code)
+    
+    // 2. If not found, try lookup by GTIN (barcode EAN-13)
+    if (!found) {
+      found = await findByGTIN(code)
+    }
+
     if (found) {
       setSelectedProduit(found)
       setDoseAppliquee(String(found.dose_homologuee))
       setStep('details')
     } else {
-      setScanError(`Code "${code}" non trouve dans E-PHY. Recherchez manuellement.`)
+      setScanError(`Code "${code}" non trouvé dans E-PHY. Recherchez manuellement.`)
       setSearchQuery(code)
     }
   }
@@ -80,6 +90,8 @@ export default function InterventionPage() {
         dose_appliquee: parseFloat(doseAppliquee),
         dose_homologuee: selectedProduit.dose_homologuee,
         surface_traitee: parseFloat(surfaceTraitee),
+        dar: dar ? parseInt(dar) : undefined,
+        dre: dre ? parseInt(dre) : undefined,
         synced: false,
       })
       setSaved(true)
@@ -253,10 +265,24 @@ export default function InterventionPage() {
                 )}
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Surface traitee (ha)</label>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Surface traitée (ha)</label>
                 <input type="number" step="0.01"
                   className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm text-gray-900 bg-white"
                   value={surfaceTraitee} onChange={e => setSurfaceTraitee(e.target.value)} />
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">DAR (jours)</label>
+                  <input type="number" className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm text-gray-900 bg-white"
+                    placeholder="ex: 3"
+                    value={dar} onChange={e => setDar(e.target.value)} />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">DRE (heures)</label>
+                  <input type="number" className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm text-gray-900 bg-white"
+                    placeholder="ex: 6"
+                    value={dre} onChange={e => setDre(e.target.value)} />
+                </div>
               </div>
               {ift && (
                 <div className="bg-blue-50 border border-blue-200 rounded-xl px-4 py-3">
@@ -285,9 +311,11 @@ export default function InterventionPage() {
               <Row label="N AMM" value={selectedProduit.amm} />
               <Row label="Date" value={dateIntervention} />
               <Row label="Dose appliquee" value={`${doseAppliquee} ${selectedProduit.unite}`} />
-              <Row label="Dose homologuee" value={`${selectedProduit.dose_homologuee} ${selectedProduit.unite}`} />
-              <Row label="Surface traitee" value={`${surfaceTraitee} ha`} />
-              {ift && <Row label="IFT estime" value={ift} highlight />}
+              <Row label="Dose homologuée" value={`${selectedProduit.dose_homologuee} ${selectedProduit.unite}`} />
+              <Row label="Surface traitée" value={`${surfaceTraitee} ha`} />
+              <Row label="DAR" value={dar ? `${dar} jours` : '—'} />
+              <Row label="DRE" value={dre ? `${dre} h` : '—'} />
+              {ift && <Row label="IFT estimé" value={ift} highlight />}
             </div>
             <button onClick={handleSave} disabled={saving}
               className="w-full bg-green-600 text-white rounded-xl py-3 font-semibold disabled:opacity-50">

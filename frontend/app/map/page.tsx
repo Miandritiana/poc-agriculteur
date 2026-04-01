@@ -85,9 +85,7 @@ export default function MapPage() {
 
     async function initMap() {
       const maplibregl = (await import('maplibre-gl')).default
-      await import('maplibre-gl/dist/maplibre-gl.css')
       const MapboxDraw = (await import('@mapbox/mapbox-gl-draw')).default
-      await import('@mapbox/mapbox-gl-draw/dist/mapbox-gl-draw.css')
       const { DRAW_STYLES } = await import('@/lib/draw-styles')
 
       if (!mapContainer.current) return
@@ -96,7 +94,6 @@ export default function MapPage() {
         container: mapContainer.current,
         style: {
           version: 8,
-          glyphs: 'https://fonts.openmaptiles.org/{fontstack}/{range}.pbf',
           sources: {
             osm: {
               type: 'raster',
