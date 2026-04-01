@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useCallback } from 'react'
+import type { BrowserMultiFormatReader } from '@zxing/library'
 
 interface BarcodeScannerProps {
   onScan: (code: string) => void
@@ -16,21 +17,26 @@ export default function BarcodeScanner({ onScan, onClose }: BarcodeScannerProps)
   const [manualCode, setManualCode] = useState('')
   const [showManual, setShowManual] = useState(false)
 
-  useEffect(() => {
-    activeRef.current = true
-    startScanner()
-    return () => {
-      activeRef.current = false
-      stopStream()
-    }
-  }, [])
-
-  function stopStream() {
+  const stopStream = useCallback(() => {
     streamRef.current?.getTracks().forEach(t => t.stop())
     streamRef.current = null
-  }
+  }, [])
 
-  async function startScanner() {
+  const decode = useCallback(async (reader: BrowserMultiFormatReader) => {
+    if (!activeRef.current || !videoRef.current) return
+    try {
+      const result = await reader.decodeFromVideoElement(videoRef.current)
+      if (result && activeRef.current) {
+        setDetected(true)
+        stopStream()
+        setTimeout(() => onScan(result.getText()), 400)
+      }
+    } catch {
+      if (activeRef.current) setTimeout(() => decode(reader), 200)
+    }
+  }, [onScan, stopStream])
+
+  const startScanner = useCallback(async () => {
     try {
       const { BrowserMultiFormatReader } = await import('@zxing/library')
       const reader = new BrowserMultiFormatReader()
@@ -53,27 +59,23 @@ export default function BarcodeScanner({ onScan, onClose }: BarcodeScannerProps)
       }
 
       decode(reader)
-    } catch (e: any) {
+    } catch (e) {
       if (!activeRef.current) return
-      if (e?.name === 'NotAllowedError') setError('Accès caméra refusé. Autorisez-la dans votre navigateur.')
-      else if (e?.name === 'NotFoundError') setError('Aucune caméra détectée.')
-      else setError(`Erreur caméra: ${e?.message || 'inconnue'}`)
+      const err = e as Error
+      if (err.name === 'NotAllowedError') setError('Accès caméra refusé. Autorisez-la dans votre navigateur.')
+      else if (err.name === 'NotFoundError') setError('Aucune caméra détectée.')
+      else setError(`Erreur caméra: ${err.message || 'inconnue'}`)
     }
-  }
+  }, [decode])
 
-  async function decode(reader: any) {
-    if (!activeRef.current || !videoRef.current) return
-    try {
-      const result = await reader.decodeOnceFromVideoElement(videoRef.current)
-      if (result && activeRef.current) {
-        setDetected(true)
-        stopStream()
-        setTimeout(() => onScan(result.getText()), 400)
-      }
-    } catch {
-      if (activeRef.current) setTimeout(() => decode(reader), 200)
+  useEffect(() => {
+    activeRef.current = true
+    startScanner()
+    return () => {
+      activeRef.current = false
+      stopStream()
     }
-  }
+  }, [startScanner, stopStream])
 
   function handleManualSubmit() {
     const code = manualCode.trim()

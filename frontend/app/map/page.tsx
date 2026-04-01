@@ -3,6 +3,9 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { db } from '@/lib/db'
 import { v4 as uuidv4 } from 'uuid'
+import type { Map as MapLibreMap, IControl } from 'maplibre-gl'
+import type MapboxDraw from '@mapbox/mapbox-gl-draw'
+import type { FeatureCollection, Geometry } from 'geojson'
 
 interface SaveModalState {
   open: boolean
@@ -22,8 +25,8 @@ const TILE_SOURCES = [
 
 export default function MapPage() {
   const mapContainer = useRef<HTMLDivElement>(null)
-  const mapRef = useRef<any>(null)
-  const drawRef = useRef<any>(null)
+  const mapRef = useRef<MapLibreMap | null>(null)
+  const drawRef = useRef<MapboxDraw | null>(null)
   const [status, setStatus] = useState<'idle' | 'loading' | 'error'>('idle')
   const [modal, setModal] = useState<SaveModalState>({ open: false, geojson: null, surface_ha: 0 })
   const [nom, setNom] = useState('')
@@ -32,10 +35,53 @@ export default function MapPage() {
   const [saved, setSaved] = useState(false)
   const [satellite, setSatellite] = useState(false)
   const [mapLoaded, setMapLoaded] = useState(false)
+  const loadSavedParcelles = useCallback(async (map: MapLibreMap) => {
+    const parcelles = await db.parcelles.toArray()
+    const features = parcelles
+      .filter(p => p.geojson)
+      .map(p => ({ type: 'Feature', geometry: p.geojson as Geometry, properties: { nom: p.nom } }))
+    const src = map.getSource('saved-parcelles') as unknown as { setData: (data: FeatureCollection) => void }
+    src?.setData({ type: 'FeatureCollection', features } as FeatureCollection)
+  }, [])
+
+  const fetchRPG = useCallback(async (map: MapLibreMap) => {
+    setStatus('loading')
+    try {
+      const bounds = map.getBounds()
+      const bbox = `${bounds.getWest()},${bounds.getSouth()},${bounds.getEast()},${bounds.getNorth()}`
+      const res = await fetch(`/api/wfs?bbox=${encodeURIComponent(bbox)}`)
+      if (!res.ok) throw new Error(`WFS ${res.status}`)
+      const geojson = await res.json()
+      const currentMap = mapRef.current
+      if (!currentMap || !currentMap.isStyleLoaded()) {
+        setStatus('idle')
+        return
+      }
+      const src = currentMap.getSource('rpg-parcels') as unknown as { setData: (data: FeatureCollection) => void }
+      src?.setData(geojson)
+      setStatus('idle')
+    } catch (e) {
+      console.error('WFS error', e)
+      setStatus('error')
+    }
+  }, [])
+
+  const computeArea = useCallback((geometry: Geometry): number => {
+    if (geometry.type !== 'Polygon') return 0
+    const coords = (geometry as unknown as { coordinates: number[][][] }).coordinates[0]
+    let area = 0
+    const R = 6371000
+    for (let i = 0; i < coords.length - 1; i++) {
+      const [lon1, lat1] = coords[i]
+      const [lon2, lat2] = coords[i + 1]
+      area += (lon2 - lon1) * (Math.PI / 180) * (2 + Math.sin(lat1 * Math.PI / 180) + Math.sin(lat2 * Math.PI / 180))
+    }
+    return Math.abs(area * R * R) / 2 / 10000
+  }, [])
 
   useEffect(() => {
-    let map: any
-    let draw: any
+    let map: MapLibreMap | undefined
+    let draw: MapboxDraw | undefined
 
     async function initMap() {
       const maplibregl = (await import('maplibre-gl')).default
@@ -96,15 +142,14 @@ export default function MapPage() {
         defaultMode: 'simple_select',
         styles: DRAW_STYLES,
       })
-      map.addControl(draw as any)
+      map.addControl(draw as unknown as IControl)
       drawRef.current = draw
 
       map.addControl(
         new maplibregl.GeolocateControl({
           positionOptions: { enableHighAccuracy: true },
           trackUserLocation: true,
-          showUserHeading: true,
-        } as any),
+        }),
         'top-right'
       )
       map.addControl(new maplibregl.NavigationControl(), 'top-right')
@@ -113,17 +158,17 @@ export default function MapPage() {
         setMapLoaded(true)
 
         // Show saved parcelles from IndexedDB in blue
-        map.addSource('saved-parcelles', {
+        map?.addSource('saved-parcelles', {
           type: 'geojson',
           data: { type: 'FeatureCollection', features: [] },
         })
-        map.addLayer({
+        map?.addLayer({
           id: 'saved-fill',
           type: 'fill',
           source: 'saved-parcelles',
           paint: { 'fill-color': '#3b82f6', 'fill-opacity': 0.4 },
         })
-        map.addLayer({
+        map?.addLayer({
           id: 'saved-outline',
           type: 'line',
           source: 'saved-parcelles',
@@ -131,69 +176,65 @@ export default function MapPage() {
         })
 
         // IGN RPG parcelles (green)
-        map.addSource('rpg-parcels', {
+        map?.addSource('rpg-parcels', {
           type: 'geojson',
           data: { type: 'FeatureCollection', features: [] },
         })
-        map.addLayer({
+        map?.addLayer({
           id: 'rpg-fill',
           type: 'fill',
           source: 'rpg-parcels',
           paint: { 'fill-color': '#16a34a', 'fill-opacity': 0.3 },
         })
-        map.addLayer({
+        map?.addLayer({
           id: 'rpg-outline',
           type: 'line',
           source: 'rpg-parcels',
           paint: { 'line-color': '#15803d', 'line-width': 2 },
         })
 
-        map.on('click', 'rpg-fill', (e: any) => {
+        map?.on('click', 'rpg-fill', (e) => {
           const feature = e.features?.[0]
           if (!feature) return
-          const surface = feature.properties?.SURF_PARC
-            ? parseFloat(feature.properties.SURF_PARC) / 10000
-            : 0
+          const props = feature.properties as { SURF_PARC?: string }
+          const surface = props.SURF_PARC ? parseFloat(props.SURF_PARC) / 10000 : 0
           setModal({ open: true, geojson: feature.geometry, surface_ha: Math.round(surface * 100) / 100 })
         })
-        map.on('mouseenter', 'rpg-fill', () => { map.getCanvas().style.cursor = 'pointer' })
-        map.on('mouseleave', 'rpg-fill', () => { map.getCanvas().style.cursor = '' })
+        map?.on('mouseenter', 'rpg-fill', () => {
+          const canvas = map?.getCanvas()
+          if (canvas) canvas.style.cursor = 'pointer'
+        })
+        map?.on('mouseleave', 'rpg-fill', () => {
+          const canvas = map?.getCanvas()
+          if (canvas) canvas.style.cursor = ''
+        })
 
         // Load saved parcelles
-        loadSavedParcelles(map)
+        if (map) loadSavedParcelles(map)
 
         // Only start listening for moveend AFTER sources are registered
-        map.on('moveend', () => {
-          if (map.getZoom() >= 13 && map.isStyleLoaded()) fetchRPG(map)
+        map?.on('moveend', () => {
+          if (map && map.getZoom() >= 13 && map.isStyleLoaded()) fetchRPG(map)
         })
       })
 
       map.on('moveend', () => {
-        if (map.getZoom() >= 13 && map.isStyleLoaded()) fetchRPG(map)
+        if (map && map.getZoom() >= 13 && map.isStyleLoaded()) fetchRPG(map)
       })
 
-      map.on('draw.create', (e: any) => {
-        const feature = e.features?.[0]
+      map.on('draw.create', (e) => {
+        const feature = (e as unknown as { features: Array<{ geometry: Geometry }> }).features?.[0]
         if (!feature) return
         const area = computeArea(feature.geometry)
         setModal({ open: true, geojson: feature.geometry, surface_ha: Math.round(area * 100) / 100 })
-        draw.deleteAll()
+        draw?.deleteAll()
         setDrawMode(false)
       })
     }
 
     initMap()
     return () => { map?.remove() }
-  }, [])
-
-  async function loadSavedParcelles(map: any) {
-    const parcelles = await db.parcelles.toArray()
-    const features = parcelles
-      .filter(p => p.geojson)
-      .map(p => ({ type: 'Feature', geometry: p.geojson, properties: { nom: p.nom } }))
-    const src = map.getSource('saved-parcelles') as any
-    src?.setData({ type: 'FeatureCollection', features })
-  }
+  }, [computeArea, fetchRPG, loadSavedParcelles])
 
   useEffect(() => {
     const m = mapRef.current
@@ -201,43 +242,8 @@ export default function MapPage() {
     try {
       m.setLayoutProperty('osm-layer', 'visibility', satellite ? 'none' : 'visible')
       m.setLayoutProperty('ign-satellite-layer', 'visibility', satellite ? 'visible' : 'none')
-    } catch (e) { /* style not ready */ }
+    } catch { /* style not ready */ }
   }, [satellite, mapLoaded])
-
-  const fetchRPG = useCallback(async (map: any) => {
-    setStatus('loading')
-    try {
-      const bounds = map.getBounds()
-      const bbox = `${bounds.getWest()},${bounds.getSouth()},${bounds.getEast()},${bounds.getNorth()}`
-      const res = await fetch(`/api/wfs?bbox=${encodeURIComponent(bbox)}`)
-      if (!res.ok) throw new Error(`WFS ${res.status}`)
-      const geojson = await res.json()
-      const currentMap = mapRef.current
-      if (!currentMap || !currentMap.isStyleLoaded()) {
-        setStatus('idle')
-        return
-      }
-      const src = currentMap.getSource('rpg-parcels') as any
-      src?.setData(geojson)
-      setStatus('idle')
-    } catch (e) {
-      console.error('WFS error', e)
-      setStatus('error')
-    }
-  }, [])
-
-  function computeArea(geometry: any): number {
-    if (geometry.type !== 'Polygon') return 0
-    const coords: [number, number][] = geometry.coordinates[0]
-    let area = 0
-    const R = 6371000
-    for (let i = 0; i < coords.length - 1; i++) {
-      const [lon1, lat1] = coords[i]
-      const [lon2, lat2] = coords[i + 1]
-      area += (lon2 - lon1) * (Math.PI / 180) * (2 + Math.sin(lat1 * Math.PI / 180) + Math.sin(lat2 * Math.PI / 180))
-    }
-    return Math.abs(area * R * R) / 2 / 10000
-  }
 
   async function handleSave() {
     if (!nom || !culture || !modal.geojson) return

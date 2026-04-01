@@ -1,14 +1,13 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict
-from typing import Optional, Any, Union
+from typing import Optional
 from uuid import uuid4, UUID
-from datetime import datetime, timezone
 from app.db.database import get_supabase_client
 
 router = APIRouter()
 
 
-def valid_uuid(val: Optional[Any]) -> str:
+def valid_uuid(val: object) -> str:
     if not val:
         return str(uuid4())
     try:
@@ -17,17 +16,18 @@ def valid_uuid(val: Optional[Any]) -> str:
     except (ValueError, AttributeError):
         return str(uuid4())
 
-def to_str(val: Any) -> Optional[str]:
+
+def to_str(val: object) -> str | None:
     return str(val) if val is not None else None
 
 
 class InterventionCreate(BaseModel):
     model_config = ConfigDict(extra="allow")
 
-    id: Optional[Any] = None
-    exploitation_id: Optional[Any] = None
-    user_id: Optional[Any] = None
-    parcelle_id: Optional[Any] = None
+    id: object | None = None
+    exploitation_id: object | None = None
+    user_id: object | None = None
+    parcelle_id: object | None = None
     date_intervention: Optional[str] = None
     produit_nom: Optional[str] = None
     produit_amm: Optional[str] = None

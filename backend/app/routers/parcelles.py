@@ -19,6 +19,7 @@ def valid_uuid(val: Optional[Any]) -> str:
     except (ValueError, AttributeError):
         return str(uuid4())
 
+
 def to_str(val: Any) -> Optional[str]:
     return str(val) if val is not None else None
 
@@ -82,4 +83,4 @@ def create_parcelle(body: ParcelleCreate):
         return response.data
 
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e))

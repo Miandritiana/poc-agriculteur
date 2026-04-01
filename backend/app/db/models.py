@@ -4,7 +4,6 @@ from sqlalchemy import (
 from sqlalchemy.orm import declarative_base
 from sqlalchemy.dialects.postgresql import UUID
 import uuid
-from datetime import datetime
 
 Base = declarative_base()
 

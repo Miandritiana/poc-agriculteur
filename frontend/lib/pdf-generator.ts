@@ -1,6 +1,6 @@
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
-import { IFTParcelleResult, IFTExploitationResult } from './ift'
+import { IFTExploitationResult } from './ift'
 
 /**
  * Generate a "Registre Phytosanitaire" PDF.
@@ -52,7 +52,7 @@ export function generatePhytoRegister(data: IFTExploitationResult) {
       margin: { left: 14, right: 14 },
     })
 
-    finalY = (doc as any).lastAutoTable.finalY + 10
+    finalY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 10
   })
 
   // Footer on each page (optional, skipped for brevity in POC)

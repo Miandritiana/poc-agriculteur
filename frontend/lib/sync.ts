@@ -34,7 +34,7 @@ async function syncTable<T extends { id?: string; synced: boolean }>(
   // not numbers, so equals(0) never matches false.
   const unsynced = await table.filter(r => !r.synced).toArray()
   for (const record of unsynced) {
-    const payload: Record<string, any> = { ...record }
+    const payload: Record<string, unknown> = { ...record } as Record<string, unknown>
     
     // Ensure all ID fields are strings (UUIDs) for Supabase/Pydantic
     // Backend to_str() will also handle it, but better on source.
@@ -50,7 +50,7 @@ async function syncTable<T extends { id?: string; synced: boolean }>(
 
     // parcelle_id must be a valid UUID for Supabase FK — if it's a Dexie
     // auto-increment integer ('1', '2', ...) null it out to avoid 500 FK violation.
-    if (payload.parcelle_id && !isUUID(payload.parcelle_id)) {
+    if (typeof payload.parcelle_id === 'string' && !isUUID(payload.parcelle_id)) {
       payload.parcelle_id = null
     }
 
@@ -78,7 +78,7 @@ export async function syncToBackend() {
     return
   }
 
-  const counts = await Promise.all([
+  await Promise.all([
     db.parcelles.filter(r => !r.synced).count(),
     db.interventions.filter(r => !r.synced).count(),
   ])
