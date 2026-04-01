@@ -7,6 +7,7 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import { area, polygon as turfPolygon } from '@turf/turf'
 import { Pencil, X, Check, RotateCcw } from 'lucide-react'
 import { db } from '@/lib/db'
+import { v4 as uuidv4 } from 'uuid'
 
 // IGN crop code → human-readable label
 const CULTURE_LABELS: Record<string, string> = {
@@ -363,6 +364,7 @@ export default function Map() {
     if (!selected || !editNom.trim()) return
 
     await db.parcelles.add({
+      id: uuidv4(),
       exploitation_id: 'poc-exploit',
       user_id: 'poc-user',
       nom: editNom.trim(),
@@ -370,7 +372,6 @@ export default function Map() {
       surface_ha: selected.surface_ha,
       geojson: selected.geojson,
       synced: false,
-      updated_at: new Date().toISOString(),
     })
 
     // Clear highlight on IGN layer

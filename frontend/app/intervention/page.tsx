@@ -99,7 +99,6 @@ export default function InterventionPage() {
         dose_homologuee: selectedProduit.dose_homologuee,
         surface_traitee: parseFloat(surfaceTraitee),
         synced: false,
-        updated_at: new Date().toISOString(),
       })
       setSaved(true)
     } catch (e) {

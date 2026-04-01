@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { db } from '@/lib/db'
 import { v4 as uuidv4 } from 'uuid'
-import { area as turfArea, polygon as turfPolygon } from '@turf/turf'
 
 interface SaveModalState {
   open: boolean
@@ -43,6 +42,7 @@ export default function MapPage() {
       await import('maplibre-gl/dist/maplibre-gl.css')
       const MapboxDraw = (await import('@mapbox/mapbox-gl-draw')).default
       await import('@mapbox/mapbox-gl-draw/dist/mapbox-gl-draw.css')
+      const { DRAW_STYLES } = await import('@/lib/draw-styles')
 
       if (!mapContainer.current) return
 
@@ -94,6 +94,7 @@ export default function MapPage() {
         displayControlsDefault: false,
         controls: { polygon: true, trash: true },
         defaultMode: 'simple_select',
+        styles: DRAW_STYLES,
       })
       map.addControl(draw as any)
       drawRef.current = draw
@@ -160,10 +161,15 @@ export default function MapPage() {
 
         // Load saved parcelles
         loadSavedParcelles(map)
+
+        // Only start listening for moveend AFTER sources are registered
+        map.on('moveend', () => {
+          if (map.getZoom() >= 13 && map.isStyleLoaded()) fetchRPG(map)
+        })
       })
 
       map.on('moveend', () => {
-        if (map.getZoom() >= 13) fetchRPG(map)
+        if (map.getZoom() >= 13 && map.isStyleLoaded()) fetchRPG(map)
       })
 
       map.on('draw.create', (e: any) => {
@@ -190,11 +196,11 @@ export default function MapPage() {
   }
 
   useEffect(() => {
-    const map = mapRef.current
-    if (!map || !mapLoaded) return
+    const m = mapRef.current
+    if (!m || !mapLoaded) return
     try {
-      map.setLayoutProperty('osm-layer', 'visibility', satellite ? 'none' : 'visible')
-      map.setLayoutProperty('ign-satellite-layer', 'visibility', satellite ? 'visible' : 'none')
+      m.setLayoutProperty('osm-layer', 'visibility', satellite ? 'none' : 'visible')
+      m.setLayoutProperty('ign-satellite-layer', 'visibility', satellite ? 'visible' : 'none')
     } catch (e) { /* style not ready */ }
   }, [satellite, mapLoaded])
 
@@ -206,7 +212,12 @@ export default function MapPage() {
       const res = await fetch(`/api/wfs?bbox=${encodeURIComponent(bbox)}`)
       if (!res.ok) throw new Error(`WFS ${res.status}`)
       const geojson = await res.json()
-      const src = mapRef.current?.getSource('rpg-parcels') as any
+      const currentMap = mapRef.current
+      if (!currentMap || !currentMap.isStyleLoaded()) {
+        setStatus('idle')
+        return
+      }
+      const src = currentMap.getSource('rpg-parcels') as any
       src?.setData(geojson)
       setStatus('idle')
     } catch (e) {
@@ -216,18 +227,16 @@ export default function MapPage() {
   }, [])
 
   function computeArea(geometry: any): number {
-    try {
-      if (geometry.type === 'Polygon') {
-        return turfArea(turfPolygon(geometry.coordinates)) / 10000
-      }
-      if (geometry.type === 'MultiPolygon') {
-        return geometry.coordinates.reduce((sum: number, ring: any) =>
-          sum + turfArea(turfPolygon(ring)) / 10000, 0)
-      }
-      return 0
-    } catch {
-      return 0
+    if (geometry.type !== 'Polygon') return 0
+    const coords: [number, number][] = geometry.coordinates[0]
+    let area = 0
+    const R = 6371000
+    for (let i = 0; i < coords.length - 1; i++) {
+      const [lon1, lat1] = coords[i]
+      const [lon2, lat2] = coords[i + 1]
+      area += (lon2 - lon1) * (Math.PI / 180) * (2 + Math.sin(lat1 * Math.PI / 180) + Math.sin(lat2 * Math.PI / 180))
     }
+    return Math.abs(area * R * R) / 2 / 10000
   }
 
   async function handleSave() {
@@ -241,7 +250,6 @@ export default function MapPage() {
       surface_ha: modal.surface_ha,
       geojson: modal.geojson,
       synced: false,
-      updated_at: new Date().toISOString(),
     })
     // Refresh blue parcelles on map
     if (mapRef.current) loadSavedParcelles(mapRef.current)

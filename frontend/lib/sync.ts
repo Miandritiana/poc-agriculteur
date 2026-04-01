@@ -29,11 +29,20 @@ async function syncTable<T extends { id?: string; synced: boolean }>(
   // not numbers, so equals(0) never matches false.
   const unsynced = await table.filter(r => !r.synced).toArray()
   for (const record of unsynced) {
-    // Strip the local Dexie auto-increment integer id from the payload.
-    // The backend generates its own UUID; sending an integer id here caused 422
-    // because Pydantic rejected int where it expected Optional[str].
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { id: _localId, ...payload } = record as typeof record & { id?: unknown }
+    const payload: Record<string, any> = { ...record }
+    
+    // Ensure all ID fields are strings (UUIDs) for Supabase/Pydantic
+    // Backend to_str() will also handle it, but better on source.
+    const idFields = ['id', 'exploitation_id', 'user_id', 'parcelle_id']
+    idFields.forEach(f => {
+      if (payload[f] !== undefined && payload[f] !== null) {
+        payload[f] = String(payload[f])
+      }
+    })
+
+    // If ID is numeric (auto-increment legacy), strip it so backend generates UUID
+    if (typeof record.id === 'number') delete payload.id
+
     const res = await fetch(`${API_URL}/${endpoint}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

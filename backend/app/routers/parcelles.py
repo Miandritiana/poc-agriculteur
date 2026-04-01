@@ -1,5 +1,5 @@
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from typing import Optional, Any
 from uuid import uuid4, UUID
 from datetime import datetime, timezone
@@ -19,18 +19,21 @@ def valid_uuid(val: Optional[Any]) -> str:
     except (ValueError, AttributeError):
         return str(uuid4())
 
+def to_str(val: Any) -> Optional[str]:
+    return str(val) if val is not None else None
+
 
 class ParcelleCreate(BaseModel):
-    id: Optional[str] = None
-    exploitation_id: Optional[str] = None
-    user_id: Optional[str] = None
+    model_config = ConfigDict(extra="allow")
+
+    id: Optional[Any] = None
+    exploitation_id: Optional[Any] = None
+    user_id: Optional[Any] = None
     nom: str
     culture: Optional[str] = None
     surface_ha: Optional[float] = None
     geojson: Optional[Any] = None
-
-    class Config:
-        extra = "allow"
+    synced: Optional[bool] = None
 
 
 @router.get("/parcelles")
@@ -62,14 +65,14 @@ def create_parcelle(body: ParcelleCreate):
 
         data = {
             "id": valid_uuid(body.id),
-            "exploitation_id": body.exploitation_id,
-            "user_id": body.user_id,
+            "exploitation_id": to_str(body.exploitation_id),
+            "user_id": to_str(body.user_id),
             "nom": nom,
             "culture": body.culture,
             "surface_ha": body.surface_ha,
             "geojson": geojson,
             "updated_at": datetime.now(timezone.utc).isoformat(),
-            # synced is NOT sent to Supabase — client-side only
+            # synced is handled by Pydantic but NOT sent to Supabase
         }
 
         # Remove None values

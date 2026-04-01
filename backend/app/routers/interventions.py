@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
-from typing import Optional, Any
+from pydantic import BaseModel, ConfigDict
+from typing import Optional, Any, Union
 from uuid import uuid4, UUID
 from datetime import datetime, timezone
 from app.db.database import get_supabase_client
@@ -17,21 +17,24 @@ def valid_uuid(val: Optional[Any]) -> str:
     except (ValueError, AttributeError):
         return str(uuid4())
 
+def to_str(val: Any) -> Optional[str]:
+    return str(val) if val is not None else None
+
 
 class InterventionCreate(BaseModel):
-    id: Optional[str] = None
-    exploitation_id: Optional[str] = None
-    user_id: Optional[str] = None
-    parcelle_id: Optional[str] = None
+    model_config = ConfigDict(extra="allow")
+
+    id: Optional[Any] = None
+    exploitation_id: Optional[Any] = None
+    user_id: Optional[Any] = None
+    parcelle_id: Optional[Any] = None
     date_intervention: Optional[str] = None
     produit_nom: Optional[str] = None
     produit_amm: Optional[str] = None
     dose_appliquee: Optional[float] = None
     dose_homologuee: Optional[float] = None
     surface_traitee: Optional[float] = None
-
-    class Config:
-        extra = "allow"
+    synced: Optional[bool] = None
 
 
 @router.get("/interventions")
@@ -51,17 +54,16 @@ def create_intervention(body: InterventionCreate):
 
         data = {
             "id": valid_uuid(body.id),
-            "exploitation_id": body.exploitation_id,
-            "user_id": body.user_id,
-            "parcelle_id": body.parcelle_id or None,
+            "exploitation_id": to_str(body.exploitation_id),
+            "user_id": to_str(body.user_id),
+            "parcelle_id": to_str(body.parcelle_id),
             "date_intervention": body.date_intervention,
             "produit_nom": body.produit_nom,
             "produit_amm": body.produit_amm,
             "dose_appliquee": body.dose_appliquee,
             "dose_homologuee": body.dose_homologuee,
             "surface_traitee": body.surface_traitee,
-            "updated_at": datetime.now(timezone.utc).isoformat(),
-            # synced is NOT sent to Supabase — client-side only
+            # synced is handled by Pydantic but NOT sent to Supabase
         }
 
         # Remove None values to avoid Supabase type errors
@@ -71,4 +73,4 @@ def create_intervention(body: InterventionCreate):
         return response.data
 
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e))

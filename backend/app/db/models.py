@@ -20,8 +20,8 @@ class Parcelle(Base):
     surface_ha = Column(Float, nullable=True)
     geojson = Column(JSON, nullable=True)
     synced = Column(Boolean, default=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now())
 
 
 class Intervention(Base):
@@ -39,8 +39,9 @@ class Intervention(Base):
     dose_appliquee = Column(Float, nullable=True)
     dose_homologuee = Column(Float, nullable=True)
     surface_traitee = Column(Float, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow)
+    synced = Column(Boolean, default=False)
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now())
 
 
 class Produit(Base):
@@ -56,7 +57,7 @@ class Produit(Base):
     dose_homologuee = Column(Float, nullable=True)
     unite = Column(String, nullable=True)          # L/ha | kg/ha | g/ha
     ift_reference = Column(Float, default=1.0)
-    updated_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, server_default=func.now())
 
 
 class Stock(Base):
@@ -72,4 +73,4 @@ class Stock(Base):
     date_achat = Column(String, nullable=True)
     date_expiration = Column(String, nullable=True)
     lot = Column(String, nullable=True)
-    updated_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, server_default=func.now())

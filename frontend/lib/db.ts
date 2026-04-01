@@ -9,7 +9,6 @@ export interface Parcelle {
   surface_ha: number
   geojson: object
   synced: boolean
-  updated_at: string
 }
 
 export interface Intervention {
@@ -24,7 +23,6 @@ export interface Intervention {
   dose_homologuee: number
   surface_traitee: number
   synced: boolean
-  updated_at: string
 }
 
 // CDC required: produits from E-PHY / barcode scan
@@ -39,7 +37,6 @@ export interface Produit {
   culture_cible: string
   ift_reference: number     // IFT reference dose for calculation
   synced: boolean
-  updated_at: string
 }
 
 // CDC required: stock management per exploitation
@@ -55,7 +52,6 @@ export interface Stock {
   date_expiration?: string
   lot?: string
   synced: boolean
-  updated_at: string
 }
 
 // Cache for IGN WFS responses — enables offline map display
@@ -99,6 +95,7 @@ class FieldLogDB extends Dexie {
       stock: '++id, exploitation_id, user_id, produit_amm, synced',
       parcelles_cache: 'cache_key, cached_at',
     })
+
   }
 }
 
