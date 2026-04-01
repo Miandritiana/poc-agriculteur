@@ -1,6 +1,6 @@
 /**
  * IFT — Indice de Fréquence de Traitement
- * CDC formula: IFT = (dose_appliquée ÷ dose_homologuée) × (surface_traitée ÷ surface_parcelle)
+ * CDC formula: IFT = (dose_appliquée ÷ dose_homologuée) × (surface_traitée ÷ surface_totale)
  *
  * Isolated in its own module so it can be reused as-is in React Native V1.
  */
@@ -40,10 +40,10 @@ export function computeIFT(
   dose_appliquee: number,
   dose_homologuee: number,
   surface_traitee: number,
-  surface_parcelle: number
+  surface_totale: number
 ): number {
-  if (!dose_homologuee || !surface_parcelle) return 0
-  return (dose_appliquee / dose_homologuee) * (surface_traitee / surface_parcelle)
+  if (!dose_homologuee || !surface_totale) return 0
+  return (dose_appliquee / dose_homologuee) * (surface_traitee / surface_totale)
 }
 
 /** Load all data from Dexie and compute IFT for every parcelle */

@@ -136,7 +136,7 @@ export default function BarcodeScanner({ onScan, onClose }: BarcodeScannerProps)
           <div className="absolute inset-0 bg-black/90 flex flex-col items-center justify-center px-8">
             <p className="text-white font-medium mb-2">Numéro AMM du produit</p>
             <p className="text-gray-400 text-xs text-center mb-4">
-              Trouvez-le sur l'étiquette du produit (ex: 2090076)
+              Trouvez-le sur l&apos;étiquette du produit (ex: 2090076)
             </p>
             <input
               type="text"

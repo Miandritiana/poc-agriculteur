@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react'
 import { db } from '@/lib/db'
 import { v4 as uuidv4 } from 'uuid'
 import BarcodeScannerDynamic from '@/components/BarcodeScannerDynamic'
-import { findByAMM, searchByName, EPHY_PRODUITS, EphyProduit } from '@/lib/ephy-products'
+import { findByAMM, searchByName, getCommonProduits, EphyProduit } from '@/lib/ephy-products'
 
 interface Parcelle {
   id: string
@@ -15,7 +15,7 @@ interface Parcelle {
 
 type Step = 'parcelle' | 'produit' | 'details' | 'confirm'
 
-const EXPLOITATION_ID = 'default-exploitation'
+const EXPLOITATION_ID = 'poc-exploit'
 const USER_ID = 'default-user'
 
 export default function InterventionPage() {
@@ -35,21 +35,26 @@ export default function InterventionPage() {
 
   useEffect(() => {
     db.parcelles.toArray().then(rows => setParcelles(rows as Parcelle[]))
+    // Load initial products
+    getCommonProduits().then(setSearchResults)
   }, [])
 
   useEffect(() => {
-    if (searchQuery.length < 2) { setSearchResults([]); return }
-    setSearchResults(searchByName(searchQuery).slice(0, 6))
+    if (searchQuery.length < 2) { 
+      getCommonProduits().then(setSearchResults)
+      return 
+    }
+    searchByName(searchQuery).then(setSearchResults)
   }, [searchQuery])
 
   useEffect(() => {
     if (selectedParcelle) setSurfaceTraitee(String(selectedParcelle.surface_ha))
   }, [selectedParcelle])
 
-  function handleScan(code: string) {
+  async function handleScan(code: string) {
     setShowScanner(false)
     setScanError(null)
-    const found = findByAMM(code)
+    const found = await findByAMM(code)
     if (found) {
       setSelectedProduit(found)
       setDoseAppliquee(String(found.dose_homologuee))
@@ -199,7 +204,7 @@ export default function InterventionPage() {
             />
 
             <div className="space-y-2">
-              {(searchQuery.length >= 2 ? searchResults : EPHY_PRODUITS).map(p => (
+              {searchResults.map((p: EphyProduit) => (
                 <button key={p.amm}
                   onClick={() => { setSelectedProduit(p); setDoseAppliquee(String(p.dose_homologuee)); setStep('details') }}
                   className="w-full text-left bg-white border border-gray-200 rounded-xl px-4 py-3 hover:border-green-400 hover:bg-green-50 transition-colors">

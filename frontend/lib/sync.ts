@@ -2,6 +2,11 @@ import { db } from './db'
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000'
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+function isUUID(val: string): boolean {
+  return UUID_RE.test(val)
+}
+
 type SyncStatus = 'synced' | 'pending' | 'syncing' | 'error'
 
 let _status: SyncStatus = 'synced'
@@ -43,6 +48,12 @@ async function syncTable<T extends { id?: string; synced: boolean }>(
     // If ID is numeric (auto-increment legacy), strip it so backend generates UUID
     if (typeof record.id === 'number') delete payload.id
 
+    // parcelle_id must be a valid UUID for Supabase FK — if it's a Dexie
+    // auto-increment integer ('1', '2', ...) null it out to avoid 500 FK violation.
+    if (payload.parcelle_id && !isUUID(payload.parcelle_id)) {
+      payload.parcelle_id = null
+    }
+
     const res = await fetch(`${API_URL}/${endpoint}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -59,6 +70,8 @@ async function syncTable<T extends { id?: string; synced: boolean }>(
   }
 }
 
+import { syncEphyWithBackend } from './ephy-products'
+
 export async function syncToBackend() {
   if (!navigator.onLine) {
     setStatus('pending')
@@ -70,17 +83,17 @@ export async function syncToBackend() {
     db.interventions.filter(r => !r.synced).count(),
   ])
 
-  if (counts.every(c => c === 0)) {
-    setStatus('synced')
-    return
-  }
-
+  // Always sync E-PHY when online, but only indicate progress if there are other changes
   setStatus('syncing')
 
   try {
+    // 1. Push local changes
     await syncTable(db.parcelles, 'parcelles')
     await syncTable(db.interventions, 'interventions')
-    // produits + stock backend endpoints come in Chantier 3 — skip for now
+    
+    // 2. Pull global data (E-PHY)
+    await syncEphyWithBackend()
+    
     setStatus('synced')
   } catch (e) {
     console.error('Sync failed', e)

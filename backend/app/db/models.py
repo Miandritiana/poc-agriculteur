@@ -1,5 +1,5 @@
 from sqlalchemy import (
-    Column, String, Float, Boolean, DateTime, ForeignKey, JSON, Text
+    Column, String, Float, Boolean, DateTime, ForeignKey, JSON, Text, func
 )
 from sqlalchemy.orm import declarative_base
 from sqlalchemy.dialects.postgresql import UUID

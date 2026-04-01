@@ -2,7 +2,9 @@
 
 import { useEffect, useState } from 'react'
 import { computeIFTExploitation, IFTExploitationResult } from '@/lib/ift'
-import { ChevronDown, ChevronRight, RefreshCw } from 'lucide-react'
+import { seedDevData } from '@/lib/seed-dev'
+import { ChevronDown, ChevronRight, RefreshCw, FlaskConical } from 'lucide-react'
+import PDFExport from '@/components/PDFExport'
 
 function IFTBadge({ value }: { value: number }) {
   const color =
@@ -76,9 +78,21 @@ export default function IFTPage() {
       <div className="min-h-screen flex flex-col items-center justify-center px-6 text-center">
         <p className="text-4xl mb-3">📊</p>
         <p className="text-gray-700 font-medium mb-1">Aucune donnée disponible</p>
-        <p className="text-sm text-gray-400">
+        <p className="text-sm text-gray-400 mb-4">
           Enregistrez des parcelles et des interventions pour voir votre IFT.
         </p>
+        {process.env.NODE_ENV === 'development' && (
+          <button
+            onClick={async () => {
+              await seedDevData()
+              load()
+            }}
+            className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-xl hover:bg-indigo-700 transition-colors"
+          >
+            <FlaskConical size={15} />
+            Charger données de test
+          </button>
+        )}
       </div>
     )
   }
@@ -122,9 +136,12 @@ export default function IFTPage() {
           </div>
         </div>
 
+        {/* Export buttons */}
+        <PDFExport data={result} />
+
         {/* IFT formula reminder */}
         <div className="bg-blue-50 border border-blue-100 rounded-xl px-4 py-3 text-xs text-blue-600">
-          <strong>Formule IFT :</strong> (dose appliquée ÷ dose homologuée) × (surface traitée ÷ surface parcelle)
+          <strong>Formule IFT :</strong> (dose appliquée ÷ dose homologuée) × (surface traitée ÷ surface totale)
         </div>
 
         {/* Per-parcelle list */}
