@@ -11,11 +11,13 @@ let _deferredPrompt: BeforeInstallPromptEvent | null = null
 
 export function usePWA() {
   const [canInstall, setCanInstall] = useState(false)
-  const [isOffline, setIsOffline] = useState(
-    typeof navigator !== 'undefined' ? !navigator.onLine : false
-  )
+  const [isOffline, setIsOffline] = useState(false)
 
   useEffect(() => {
+    // Set initial state on mount
+    if (typeof navigator !== 'undefined') {
+      setIsOffline(!navigator.onLine)
+    }
     // --- Install prompt ---
     const onBeforeInstall = (e: Event) => {
       e.preventDefault()

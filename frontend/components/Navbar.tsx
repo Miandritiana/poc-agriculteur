@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { SyncStatus } from './SyncStatus'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { startAutoSync } from '@/lib/sync'
 import { usePWA } from '@/hooks/use-pwa'
 import { Download, WifiOff } from 'lucide-react'
@@ -19,6 +19,11 @@ const links = [
 export function Navbar() {
   const pathname = usePathname()
   const { canInstall, install, isOffline } = usePWA()
+  const [mounted, setMounted] = useState(false)
+
+  useEffect(() => {
+    setMounted(true)
+  }, [])
 
   // Start auto-sync once at app level
   useEffect(() => {
@@ -54,7 +59,7 @@ export function Navbar() {
 
           {/* Right side: install button + sync status */}
           <div className="flex items-center gap-2">
-            {canInstall && (
+            {mounted && canInstall && (
               <button
                 onClick={install}
                 className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 bg-green-600 text-white text-xs font-medium rounded-full hover:bg-green-700 transition-colors"
@@ -69,7 +74,7 @@ export function Navbar() {
         </div>
 
         {/* Offline banner */}
-        {isOffline && (
+        {mounted && isOffline && (
           <div className="flex items-center justify-center gap-2 bg-orange-500 text-white text-xs font-medium py-1.5">
             <WifiOff size={13} />
             Mode hors-ligne — les données sont sauvegardées localement
@@ -96,7 +101,7 @@ export function Navbar() {
         })}
 
         {/* Mobile install button in bottom nav */}
-        {canInstall && (
+        {mounted && canInstall && (
           <button
             onClick={install}
             className="flex flex-col items-center py-2 px-3 text-xs text-green-600 font-medium"

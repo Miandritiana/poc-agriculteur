@@ -195,12 +195,12 @@ export default function InterventionPage() {
         {/* Step 2 */}
         {step === 'produit' && (
           <div>
-            <button onClick={() => setStep('parcelle')} className="text-sm text-gray-400 mb-4 flex items-center gap-1">← Retour</button>
+            <button onClick={() => setStep('parcelle')} className="text-sm text-gray-400 mb-4 flex items-center gap-1 cursor-pointer">← Retour</button>
             <h2 className="text-lg font-semibold text-gray-800 mb-1">Quel produit ?</h2>
             <p className="text-sm text-gray-500 mb-4">Parcelle : <span className="font-medium text-gray-700">{selectedParcelle?.nom}</span></p>
 
             <button onClick={() => { setScanError(null); setShowScanner(true) }}
-              className="w-full bg-green-600 text-white rounded-xl py-3 font-medium mb-4 flex items-center justify-center gap-2">
+              className="w-full bg-green-600 text-white rounded-xl py-3 font-medium mb-4 flex items-center justify-center gap-2 cursor-pointer">
               📷 Scanner le code-barres
             </button>
 
@@ -243,7 +243,7 @@ export default function InterventionPage() {
         {/* Step 3 */}
         {step === 'details' && selectedProduit && (
           <div>
-            <button onClick={() => setStep('produit')} className="text-sm text-gray-400 mb-4 flex items-center gap-1">← Retour</button>
+            <button onClick={() => setStep('produit')} className="text-sm text-gray-400 mb-4 flex items-center gap-1 cursor-pointer">← Retour</button>
             <h2 className="text-lg font-semibold text-gray-800 mb-1">Details</h2>
             <div className="bg-green-50 border border-green-200 rounded-xl px-4 py-3 mb-4">
               <p className="font-semibold text-green-800">{selectedProduit.nom_commercial}</p>

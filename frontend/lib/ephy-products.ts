@@ -2,7 +2,7 @@ import { db, Produit } from './db'
 
 export type EphyProduit = Produit
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000'
+const API_URL = (process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000').replace(/\/$/, '')
 
 /**
  * Synchronize the local E-PHY database with the backend.
