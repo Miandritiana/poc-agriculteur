@@ -85,7 +85,14 @@ export default function MapPage() {
 
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Backspace' || e.key === 'Delete') {
-        if (drawRef.current) drawRef.current.trash()
+        // Double guard: ref check and ensure tool is still active
+        if (drawRef.current && mapRef.current) {
+          try {
+            drawRef.current.trash()
+          } catch (err) {
+            console.warn('Draw trash failed', err)
+          }
+        }
       }
     }
 
@@ -201,7 +208,13 @@ export default function MapPage() {
           const feature = e.features?.[0]
           if (!feature) return
           const props = feature.properties as { SURF_PARC?: string }
-          const surface = props.SURF_PARC ? parseFloat(props.SURF_PARC) / 10000 : 0
+          let surface = props.SURF_PARC ? parseFloat(props.SURF_PARC) / 10000 : 0
+          
+          // Fallback to manual calculation if metadata is missing
+          if (surface === 0 && feature.geometry) {
+            surface = computeArea(feature.geometry)
+          }
+
           setModal({ open: true, geojson: feature.geometry, surface_ha: Math.round(surface * 100) / 100 })
         })
         map?.on('mouseenter', 'rpg-fill', () => {
@@ -256,7 +269,7 @@ export default function MapPage() {
 
       map.on('draw.selectionchange', (e) => {
         const feature = e.features?.[0]
-        if (feature) {
+        if (feature && feature.geometry) {
           const area = computeArea(feature.geometry)
           setModal({ open: true, geojson: feature.geometry, surface_ha: Math.round(area * 100) / 100 })
         }
