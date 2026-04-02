@@ -33,8 +33,8 @@ export const DRAW_STYLES = [
     filter: ['all', ['==', 'active', 'true'], ['==', '$type', 'Polygon']],
     layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: {
-      'line-color': '#16a34a',
-      'line-width': 2,
+      'line-color': '#f97316',
+      'line-width': 3,
       'line-dasharray': ['literal', [0.2, 2]],
     },
   },
@@ -53,8 +53,8 @@ export const DRAW_STYLES = [
     filter: ['all', ['==', 'active', 'true'], ['==', '$type', 'LineString']],
     layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: {
-      'line-color': '#16a34a',
-      'line-width': 2,
+      'line-color': '#f97316',
+      'line-width': 3,
       'line-dasharray': ['literal', [0.2, 2]],
     },
   },
@@ -63,21 +63,21 @@ export const DRAW_STYLES = [
     id: 'gl-draw-polygon-and-line-vertex-halo-active',
     type: 'circle',
     filter: ['all', ['==', 'meta', 'vertex'], ['==', '$type', 'Point'], ['!=', 'mode', 'static']],
-    paint: { 'circle-radius': 7, 'circle-color': '#fff' },
+    paint: { 'circle-radius': 9, 'circle-color': '#fff' },
   },
   // Vertex point
   {
     id: 'gl-draw-polygon-and-line-vertex-active',
     type: 'circle',
     filter: ['all', ['==', 'meta', 'vertex'], ['==', '$type', 'Point'], ['!=', 'mode', 'static']],
-    paint: { 'circle-radius': 5, 'circle-color': '#16a34a' },
+    paint: { 'circle-radius': 6, 'circle-color': '#f97316' },
   },
   // Midpoint
   {
     id: 'gl-draw-polygon-midpoint',
     type: 'circle',
     filter: ['all', ['==', '$type', 'Point'], ['==', 'meta', 'midpoint']],
-    paint: { 'circle-radius': 4, 'circle-color': '#16a34a' },
+    paint: { 'circle-radius': 3, 'circle-color': '#f97316', 'circle-opacity': 0.5 },
   },
   // Point — inactive
   {

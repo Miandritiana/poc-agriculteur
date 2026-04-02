@@ -83,12 +83,18 @@ export default function MapPage() {
     let map: MapLibreMap | undefined
     let draw: MapboxDraw | undefined
 
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Backspace' || e.key === 'Delete') {
+        if (drawRef.current) drawRef.current.trash()
+      }
+    }
+
     async function initMap() {
       const maplibregl = (await import('maplibre-gl')).default
       const MapboxDraw = (await import('@mapbox/mapbox-gl-draw')).default
       const { DRAW_STYLES } = await import('@/lib/draw-styles')
 
-      if (!mapContainer.current) return
+      if (!mapContainer.current || mapRef.current) return
 
       map = new maplibregl.Map({
         container: mapContainer.current,
@@ -127,10 +133,11 @@ export default function MapPage() {
           ],
         },
         center: [2.3488, 46.8534],
-        zoom: 5,
+        zoom: 13,
         maxZoom: 20,
       })
 
+      // Store in ref to allow cleanup even if initMap finishes late
       mapRef.current = map
 
       draw = new MapboxDraw({
@@ -209,6 +216,9 @@ export default function MapPage() {
         // Load saved parcelles
         if (map) loadSavedParcelles(map)
 
+        // Load initial RPG data if we start zoomed in
+        if (map && map.getZoom() >= 13) fetchRPG(map)
+
         // Only start listening for moveend AFTER sources are registered
         map?.on('moveend', () => {
           if (map && map.getZoom() >= 13 && map.isStyleLoaded()) fetchRPG(map)
@@ -219,18 +229,50 @@ export default function MapPage() {
         if (map && map.getZoom() >= 13 && map.isStyleLoaded()) fetchRPG(map)
       })
 
+      const updateArea = (e: any) => {
+        const feature = e.features?.[0]
+        if (!feature) return
+        const area = computeArea(feature.geometry)
+        setModal(prev => ({ ...prev, geojson: feature.geometry, surface_ha: Math.round(area * 100) / 100 }))
+      }
+
       map.on('draw.create', (e) => {
-        const feature = (e as unknown as { features: Array<{ geometry: Geometry }> }).features?.[0]
+        const feature = (e as unknown as { features: Array<{ id: string, geometry: Geometry }> }).features?.[0]
         if (!feature) return
         const area = computeArea(feature.geometry)
         setModal({ open: true, geojson: feature.geometry, surface_ha: Math.round(area * 100) / 100 })
-        draw?.deleteAll()
+        
+        // Use timeout to ensure the drawing tool has finished its internal 'create' state 
+        // before we force it into 'direct_select'. This prevents rendering glitches.
+        setTimeout(() => {
+          if (drawRef.current) {
+            drawRef.current.changeMode('direct_select', { featureId: feature.id })
+          }
+        }, 50)
         setDrawMode(false)
       })
+
+      map.on('draw.update', updateArea)
+
+      map.on('draw.selectionchange', (e) => {
+        const feature = e.features?.[0]
+        if (feature) {
+          const area = computeArea(feature.geometry)
+          setModal({ open: true, geojson: feature.geometry, surface_ha: Math.round(area * 100) / 100 })
+        }
+      })
+
+      window.addEventListener('keydown', handleKey)
     }
 
     initMap()
-    return () => { map?.remove() }
+    return () => { 
+      window.removeEventListener('keydown', handleKey)
+      if (mapRef.current) {
+        mapRef.current.remove()
+        mapRef.current = null
+      }
+    }
   }, [computeArea, fetchRPG, loadSavedParcelles])
 
   useEffect(() => {
@@ -256,6 +298,7 @@ export default function MapPage() {
     })
     // Refresh blue parcelles on map
     if (mapRef.current) loadSavedParcelles(mapRef.current)
+    if (drawRef.current) drawRef.current.deleteAll()
     setSaved(true)
     setTimeout(() => setSaved(false), 2500)
     setModal({ open: false, geojson: null, surface_ha: 0 })
@@ -266,6 +309,9 @@ export default function MapPage() {
   function toggleDraw() {
     if (!drawRef.current) return
     if (!drawMode) {
+      // Clear previous unsaved drawings and start fresh
+      drawRef.current.deleteAll()
+      setModal({ open: false, geojson: null, surface_ha: 0 })
       drawRef.current.changeMode('draw_polygon')
       setDrawMode(true)
     } else {
@@ -305,14 +351,37 @@ export default function MapPage() {
         </div>
       )}
 
-      <button
-        onClick={toggleDraw}
-        className={`absolute bottom-20 left-4 px-4 py-2 rounded-lg shadow text-sm font-medium z-10 ${
-          drawMode ? 'bg-orange-500 text-white' : 'bg-white text-gray-700'
-        }`}
-      >
-        {drawMode ? '✏️ Terminer le polygone' : '✏️ Dessiner parcelle'}
-      </button>
+      <div className="absolute bottom-20 left-4 flex gap-2 z-10">
+        <button
+          onClick={toggleDraw}
+          className={`px-4 py-2 rounded-lg shadow text-sm font-medium ${
+            drawMode ? 'bg-orange-500 text-white' : 'bg-white text-gray-700'
+          }`}
+        >
+          {drawMode ? '✏️ Terminer' : '✏️ Dessiner parcelle'}
+        </button>
+
+        {drawMode && (
+          <>
+            <button
+              onClick={() => drawRef.current?.trash()}
+              className="bg-white text-gray-700 px-4 py-2 rounded-lg shadow text-sm font-medium border border-gray-100 hover:bg-gray-50"
+            >
+              ↩️ Annuler point
+            </button>
+            <button
+              onClick={() => {
+                drawRef.current?.deleteAll()
+                drawRef.current?.changeMode('simple_select')
+                setDrawMode(false)
+              }}
+              className="bg-white text-red-600 px-4 py-2 rounded-lg shadow text-sm font-medium border border-red-100 hover:bg-red-50"
+            >
+              Tout effacer
+            </button>
+          </>
+        )}
+      </div>
 
       <div className="absolute bottom-10 left-4 text-xs text-white bg-black/50 px-2 py-1 rounded z-10">
         Zoom 13+ pour parcelles RPG
@@ -325,9 +394,9 @@ export default function MapPage() {
       )}
 
       {modal.open && (
-        <div className="absolute inset-0 bg-black/40 flex items-end justify-center pb-8 z-20">
-          <div className="bg-white rounded-xl shadow-xl p-6 w-full max-w-md mx-4">
-            <h2 className="text-lg font-semibold mb-1">Enregistrer la parcelle</h2>
+        <div className="absolute top-4 right-4 w-[calc(100%-2rem)] md:w-80 bg-white rounded-xl shadow-2xl p-6 z-20 border border-gray-100 transition-all duration-300">
+          <div className="w-full">
+            <h2 className="text-lg font-semibold mb-1 text-gray-900">Enregistrer la parcelle</h2>
             <p className="text-sm text-gray-500 mb-4">Surface : ~{modal.surface_ha} ha</p>
             <label className="block text-sm font-medium text-gray-700 mb-1">Nom</label>
             <input
@@ -353,15 +422,19 @@ export default function MapPage() {
             </select>
             <div className="flex gap-3">
               <button
-                onClick={() => setModal({ open: false, geojson: null, surface_ha: 0 })}
-                className="flex-1 border rounded-lg py-2 text-sm text-gray-600"
+                onClick={() => {
+                  setModal({ open: false, geojson: null, surface_ha: 0 })
+                  drawRef.current?.deleteAll()
+                  setDrawMode(false)
+                }}
+                className="flex-1 border rounded-lg py-2 text-sm text-gray-600 hover:bg-gray-50 transition-colors"
               >
                 Annuler
               </button>
               <button
                 onClick={handleSave}
                 disabled={!nom || !culture}
-                className="flex-1 bg-green-600 text-white rounded-lg py-2 text-sm font-medium disabled:opacity-50"
+                className="flex-1 bg-green-600 text-white rounded-lg py-2 text-sm font-medium disabled:opacity-50 hover:bg-green-700 transition-colors"
               >
                 Enregistrer
               </button>

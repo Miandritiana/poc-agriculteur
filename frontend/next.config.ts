@@ -6,8 +6,22 @@ const pwaConfig = withPWA({
   dest: 'public',
   register: true,
   skipWaiting: true,
-  disable: process.env.NODE_ENV === 'development',
+  // SW is active in all environments — enables local offline testing
   runtimeCaching: [
+    // ── Backend API calls — NetworkFirst, cached for offline fallback ──────
+    {
+      urlPattern: /\/api\/backend\/.*/i,
+      handler: 'NetworkFirst',
+      options: {
+        cacheName: 'backend-api',
+        networkTimeoutSeconds: 5,
+        expiration: {
+          maxEntries: 200,
+          maxAgeSeconds: 60 * 60 * 24, // 24 hours
+        },
+        cacheableResponse: { statuses: [0, 200] },
+      },
+    },
     // ── MapLibre demo tiles ───────────────────────────────────────────
     {
       urlPattern: /^https:\/\/demotiles\.maplibre\.org\/.*/i,
@@ -44,35 +58,29 @@ const pwaConfig = withPWA({
         expiration: { maxEntries: 200 },
       },
     },
-    // ── API calls — network first, fallback to cache ──────────────────
-    {
-      urlPattern: /\/api\/.*/i,
-      handler: 'NetworkFirst',
-      options: {
-        cacheName: 'api-cache',
-        networkTimeoutSeconds: 5,
-        expiration: {
-          maxEntries: 200,
-          maxAgeSeconds: 60 * 60 * 24,
-        },
-        cacheableResponse: { statuses: [0, 200] },
-      },
-    },
   ],
 })
 
+
+const BACKEND_URL = process.env.BACKEND_URL || 'http://127.0.0.1:8000'
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
-  // Silence the Turbopack/webpack conflict warning from next-pwa
   turbopack: {},
   logging: {
     fetches: {
       fullUrl: true,
     },
   },
-  // In Next.js 15+, this might be at the top level or renamed.
-  // The warning suggests 'allowedDevOrigins', let's try top level first.
-  allowedDevOrigins: ['192.168.0.103', 'localhost:3000'],
+  allowedDevOrigins: ['192.168.88.99', '192.168.0.103', 'localhost:3000'],
+  async rewrites() {
+    return [
+      {
+        source: '/api/backend/:path*',
+        destination: `${BACKEND_URL}/:path*`,
+      },
+    ]
+  },
 }
 
 export default pwaConfig(nextConfig)
