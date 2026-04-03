@@ -2,7 +2,7 @@ import { db, Produit } from './db'
 
 export type EphyProduit = Produit
 
-const API_URL = (process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000').replace(/\/$/, '')
+const API_URL = '/api/backend'
 
 /**
  * Synchronize the local E-PHY database with the backend.
@@ -10,7 +10,7 @@ const API_URL = (process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000').rep
  */
 export async function syncEphyWithBackend() {
   try {
-    const res = await fetch(`${API_URL}/produits/`)
+    const res = await fetch(`${API_URL}/produits`)
     if (!res.ok) throw new Error(`E-PHY sync failed: ${res.status}`)
     
     const products: EphyProduit[] = await res.json()

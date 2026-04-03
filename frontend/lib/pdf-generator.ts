@@ -40,12 +40,14 @@ export function generatePhytoRegister(data: IFTExploitationResult) {
       itv.produit_amm,
       `${itv.dose_appliquee} / ${itv.dose_homologuee}`,
       `${itv.surface_traitee} ha`,
+      itv.dar?.toString() || '—',
+      itv.dre?.toString() || '—',
       itv.ift.toString()
     ])
 
     autoTable(doc, {
       startY: finalY + 20,
-      head: [['Date', 'Produit', 'AMM', 'Dose (App/Hom)', 'Surface', 'IFT']],
+      head: [['Date', 'Produit', 'AMM', 'Dose (App/Hom)', 'Surface', 'DAR', 'DRE', 'IFT']],
       body: tableData,
       theme: 'striped',
       headStyles: { fillColor: [22, 163, 74] }, // Green-600

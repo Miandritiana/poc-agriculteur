@@ -6,8 +6,30 @@ const pwaConfig = withPWA({
   dest: 'public',
   register: true,
   skipWaiting: true,
-  // SW is active in all environments — enables local offline testing
+  // SW generation is disabled here to avoid 404s in dev.
+  // The manual public/sw.js is used instead for full control.
+  disable: true, 
   runtimeCaching: [
+    // ── Navigation (Pages) — NetworkFirst for offline shell ────────────
+    {
+      urlPattern: ({ SameOrigin, url }: any) => {
+        if (!SameOrigin) return false
+        const { pathname } = url
+        return pathname === '/' || 
+               pathname.startsWith('/map') || 
+               pathname.startsWith('/intervention') || 
+               pathname.startsWith('/ift') || 
+               pathname.startsWith('/export')
+      },
+      handler: 'NetworkFirst',
+      options: {
+        cacheName: 'pages',
+        expiration: {
+          maxEntries: 32,
+          maxAgeSeconds: 60 * 60 * 24 * 30, // 30 days
+        },
+      },
+    },
     // ── Backend API calls — NetworkFirst, cached for offline fallback ──────
     {
       urlPattern: /\/api\/backend\/.*/i,

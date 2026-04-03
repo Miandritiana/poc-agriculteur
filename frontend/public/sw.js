@@ -1,16 +1,12 @@
 // ============================================================
-//  FieldLog Pro — Service Worker
-//  Two-phase PWA strategy (as per CDC: "PWA native")
-//
-//  Phase 1 (install):  pre-cache the app shell
-//  Phase 2 (fetch):    cache-first for shell, network-first for API
+//  FieldLog Pro — Service Worker (Manual Robust version)
+//  Ensures offline functionality for Next.js App Router
 // ============================================================
 
-const CACHE_NAME = 'fieldlog-shell-v1'
-const API_CACHE  = 'fieldlog-api-v1'
-const TILE_CACHE = 'fieldlog-tiles-v1'
+const CACHE_NAME = 'fieldlog-app-v2'
+const STATIC_CACHE = 'fieldlog-static-v2'
+const API_CACHE = 'fieldlog-api-v2'
 
-// App-shell: the minimum files needed to render the app offline
 const APP_SHELL = [
   '/',
   '/map',
@@ -22,108 +18,105 @@ const APP_SHELL = [
   '/icons/icon-512x512.png',
 ]
 
-// ── Phase 1: Install — pre-cache the app shell ─────────────────────────────
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL))
   )
-  // Activate immediately, don't wait for old tabs to close
   self.skipWaiting()
 })
 
-// ── Activate — clean up old caches ─────────────────────────────────────────
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
       Promise.all(
         keys
-          .filter((k) => k !== CACHE_NAME && k !== API_CACHE && k !== TILE_CACHE)
+          .filter((k) => k !== CACHE_NAME && k !== STATIC_CACHE && k !== API_CACHE)
           .map((k) => caches.delete(k))
       )
     )
   )
-  // Claim all open tabs immediately
   self.clients.claim()
 })
 
-// ── Phase 2: Fetch — intercept every request ───────────────────────────────
 self.addEventListener('fetch', (event) => {
   const { request } = event
   const url = new URL(request.url)
 
-  // 1. Backend API calls: NetworkFirst (cache for offline fallback)
-  if (url.pathname.startsWith('/api/backend/') || url.pathname.startsWith('/api/wfs')) {
+  // 1. Next.js Static Assets: StaleWhileRevalidate
+  // Crucial to avoid ChunkLoadError offline
+  if (url.pathname.startsWith('/_next/static/')) {
+    event.respondWith(staleWhileRevalidate(request, STATIC_CACHE))
+    return
+  }
+
+  // 2. Map tiles and IGN API: CacheFirst
+  if (
+    url.hostname.includes('maplibre.org') ||
+    url.hostname.includes('geopf.fr') ||
+    url.hostname.includes('openstreetmap.org')
+  ) {
+    event.respondWith(cacheFirst(request, STATIC_CACHE))
+    return
+  }
+
+  // 3. Backend API: NetworkFirst with offline cache fallback
+  if (url.pathname.startsWith('/api/backend/')) {
     event.respondWith(networkFirst(request, API_CACHE))
     return
   }
 
-  // 2. Map tiles (OSM, IGN): CacheFirst (tiles don't change)
-  if (
-    url.hostname.includes('openstreetmap.org') ||
-    url.hostname.includes('maplibre.org') ||
-    url.hostname.includes('geopf.fr')
-  ) {
-    event.respondWith(cacheFirst(request, TILE_CACHE))
-    return
-  }
-
-  // 3. Next.js static assets (_next/static): CacheFirst (hashed, immutable)
-  if (url.pathname.startsWith('/_next/static/')) {
-    event.respondWith(cacheFirst(request, CACHE_NAME))
-    return
-  }
-
-  // 4. App pages: NetworkFirst, fall back to cached version
+  // 4. Navigation (HTML): NetworkFirst, fallback to cached App Shell
   if (request.mode === 'navigate') {
-    event.respondWith(networkFirst(request, CACHE_NAME))
+    event.respondWith(networkFirst(request, CACHE_NAME, true))
     return
   }
 
-  // 5. Everything else: try network, then cache
+  // 5. Default: NetworkFirst
   event.respondWith(networkFirst(request, CACHE_NAME))
 })
 
-// ── Strategy: NetworkFirst ──────────────────────────────────────────────────
-async function networkFirst(request, cacheName) {
-  try {
-    const networkResponse = await fetch(request)
-    // Cache successful GET responses
-    if (networkResponse.ok && request.method === 'GET') {
-      const cache = await caches.open(cacheName)
-      cache.put(request, networkResponse.clone())
-    }
-    return networkResponse
-  } catch {
-    // Network failed — try cache
-    const cached = await caches.match(request)
-    if (cached) return cached
-    // For navigation, return the cached root page as fallback
-    if (request.mode === 'navigate') {
-      const fallback = await caches.match('/')
-      if (fallback) return fallback
-    }
-    return new Response('Hors-ligne — ressource non disponible', {
-      status: 503,
-      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-    })
-  }
+// --- Caching Strategies ---
+
+async function staleWhileRevalidate(request, cacheName) {
+  const cache = await caches.open(cacheName)
+  const cached = await cache.match(request)
+  const network = fetch(request).then((res) => {
+    if (res.ok) cache.put(request, res.clone())
+    return res
+  }).catch(() => null)
+  return cached || network
 }
 
-// ── Strategy: CacheFirst ────────────────────────────────────────────────────
 async function cacheFirst(request, cacheName) {
   const cached = await caches.match(request)
   if (cached) return cached
   try {
-    const networkResponse = await fetch(request)
-    if (networkResponse.ok) {
-      const cache = await caches.open(cacheName)
-      cache.put(request, networkResponse.clone())
+    const res = await fetch(request)
+    if (res.ok) {
+        const cache = await caches.open(cacheName)
+        cache.put(request, res.clone())
     }
-    return networkResponse
-  } catch {
-    return new Response('Hors-ligne — ressource non disponible', {
-      status: 503,
-      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-    })
+    return res
+  } catch (e) {
+    return new Response('Offline', { status: 503 })
+  }
+}
+
+async function networkFirst(request, cacheName, isNav = false) {
+  try {
+    const res = await fetch(request)
+    if (res.ok) {
+      const cache = await caches.open(cacheName)
+      cache.put(request, res.clone())
+    }
+    return res
+  } catch (e) {
+    const cached = await caches.match(request)
+    if (cached) return cached
+    if (isNav) {
+      const fallback = await caches.match('/')
+      if (fallback) return fallback
+    }
+    return new Response('Offline', { status: 503 })
   }
 }

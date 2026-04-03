@@ -7,10 +7,8 @@ export async function GET(req: NextRequest) {
   // Try multiple IGN WFS layer names — the API changed layer names in 2024
   const layers = [
     'RPG.LATEST:parcelles_graphiques',
-    'RPG.2023:parcelles_graphiques',
-    'RPG.2024:parcelles_graphiques',
-    'RPG.2024:ilots_anonymes',
-    'RPG.2023:ilots_de_reference',
+    'RPG.PARCELLES:parcelles_graphiques',
+    'CADASTRALPARCELS.PARCELS',
   ]
 
   for (const layer of layers) {

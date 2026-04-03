@@ -1,6 +1,6 @@
 import { db } from './db'
 
-const API_URL = (process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000').replace(/\/$/, '')
+const API_URL = '/api/backend'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 function isUUID(val: string): boolean {
@@ -54,14 +54,21 @@ async function syncTable<T extends { id?: string; synced: boolean }>(
       payload.parcelle_id = null
     }
 
-    const res = await fetch(`${API_URL}/${endpoint}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    })
+    let res;
+    try {
+      res = await fetch(`${API_URL}/${endpoint}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+    } catch (fetchErr: any) {
+      console.error(`Sync fetch failed to ${API_URL}/${endpoint}:`, fetchErr.message)
+      throw fetchErr
+    }
+
     if (!res.ok) {
       const errBody = await res.text().catch(() => '(no body)')
-      console.error(`${endpoint} 422 detail:`, errBody, 'payload:', JSON.stringify(payload))
+      console.error(`${endpoint} ${res.status} detail:`, errBody, 'payload:', JSON.stringify(payload))
       throw new Error(`${endpoint} sync failed: ${res.status}`)
     }
     // Cast to `any` — Dexie's UpdateSpec generic doesn't accept Partial<T> directly
