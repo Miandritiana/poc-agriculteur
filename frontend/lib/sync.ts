@@ -35,9 +35,8 @@ async function syncTable<T extends { id?: string; synced: boolean }>(
   const unsynced = await table.filter(r => !r.synced).toArray()
   for (const record of unsynced) {
     const payload: Record<string, unknown> = { ...record } as Record<string, unknown>
-    
+
     // Ensure all ID fields are strings (UUIDs) for Supabase/Pydantic
-    // Backend to_str() will also handle it, but better on source.
     const idFields = ['id', 'exploitation_id', 'user_id', 'parcelle_id']
     idFields.forEach(f => {
       if (payload[f] !== undefined && payload[f] !== null) {
@@ -48,11 +47,13 @@ async function syncTable<T extends { id?: string; synced: boolean }>(
     // If ID is numeric (auto-increment legacy), strip it so backend generates UUID
     if (typeof record.id === 'number') delete payload.id
 
-    // parcelle_id must be a valid UUID for Supabase FK — if it's a Dexie
-    // auto-increment integer ('1', '2', ...) null it out to avoid 500 FK violation.
+    // parcelle_id must be a valid UUID for Supabase FK
     if (typeof payload.parcelle_id === 'string' && !isUUID(payload.parcelle_id)) {
       payload.parcelle_id = null
     }
+
+    // Remove client-only fields the backend doesn't need
+    delete payload.synced
 
     let res;
     try {
@@ -83,14 +84,54 @@ async function pullParcelles() {
   try {
     const res = await fetch(`${API_URL}/parcelles`)
     if (!res.ok) throw new Error(`Parcelles pull failed: ${res.status}`)
-    const remoteParcelles: import('./db').Parcelle[] = await res.json()
-    
-    // Merge into local Dexie. Since we use UUIDs from backend, 
-    // bulkPut will update existing or add new.
-    await db.parcelles.bulkPut(remoteParcelles.map((p: import('./db').Parcelle) => ({ ...p, synced: true })))
-    console.log(`Synced ${remoteParcelles.length} parcelles.`)
+    const remote: import('./db').Parcelle[] = await res.json()
+    await db.parcelles.bulkPut(remote.map(p => ({ ...p, synced: true })))
+    console.log(`Pulled ${remote.length} parcelles.`)
   } catch (e) {
     console.error('Parcelles pull error:', e)
+  }
+}
+
+async function pullInterventions() {
+  try {
+    const res = await fetch(`${API_URL}/interventions`)
+    if (!res.ok) throw new Error(`Interventions pull failed: ${res.status}`)
+    const remote: import('./db').Intervention[] = await res.json()
+    await db.interventions.bulkPut(remote.map(i => ({ ...i, synced: true })))
+    console.log(`Pulled ${remote.length} interventions.`)
+  } catch (e) {
+    console.error('Interventions pull error:', e)
+  }
+}
+
+// async function pullStock() {
+//   try {
+//     const res = await fetch(`${API_URL}/stock`)
+//     if (!res.ok) throw new Error(`Stock pull failed: ${res.status}`)
+//     // Type as any[] — backend join adds a nested `produits` field not in Stock
+//     // eslint-disable-next-line @typescript-eslint/no-explicit-any
+//     const remote: any[] = await res.json()
+//     await db.stock.bulkPut(
+//       // eslint-disable-next-line @typescript-eslint/no-unused-vars
+//       remote.map(({ produits: _produits, ...s }) => ({ ...s, synced: true } as import('./db').Stock))
+//     )
+//     console.log(`Pulled ${remote.length} stock items.`)
+//   } catch (e) {
+//     console.error('Stock pull error:', e)
+//   }
+// }
+
+// Register Background Sync so the SW triggers sync when connectivity returns,
+// even if the tab was in the background.
+async function registerBackgroundSync() {
+  if (typeof navigator === 'undefined') return
+  if (!('serviceWorker' in navigator)) return
+  try {
+    const reg = await navigator.serviceWorker.ready
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    if ('sync' in reg) await (reg as any).sync.register('fieldlog-sync')
+  } catch (_) {
+    // Background Sync not supported in this browser — no-op
   }
 }
 
@@ -100,25 +141,35 @@ export async function syncToBackend() {
     return
   }
 
-  // Always sync when online
   setStatus('syncing')
 
-  try {
-    // 1. Push local changes
-    await syncTable(db.parcelles, 'parcelles')
-    await syncTable(db.interventions, 'interventions')
-    
-    // 2. Pull global data
-    await Promise.all([
-      pullParcelles(),
-      syncEphyWithBackend()
-    ])
-    
-    setStatus('synced')
-  } catch (e) {
-    console.error('Sync failed', e)
-    setStatus('error')
+  // 1. Push local unsynced records — each table independently so one failure
+  //    never blocks the others or the pull phase.
+  let pushError = false
+  for (const [table, endpoint] of [
+    [db.parcelles,    'parcelles'],
+    [db.interventions,'interventions'],
+    [db.stock,        'stock'],
+  ] as const) {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await syncTable(table as any, endpoint)
+    } catch (e) {
+      console.error(`Push ${endpoint} failed:`, e)
+      pushError = true
+    }
   }
+
+  // 2. Pull latest from backend — always runs, even if push had errors.
+  //    Each pull has its own internal try-catch so one failure won't stop others.
+  await Promise.all([
+    pullParcelles(),
+    pullInterventions(),
+    // pullStock(),
+    syncEphyWithBackend(),
+  ])
+
+  setStatus(pushError ? 'error' : 'synced')
 }
 
 let _interval: ReturnType<typeof setInterval> | null = null
@@ -128,6 +179,16 @@ export function startAutoSync() {
   if (typeof window === 'undefined' || _started) return
   _started = true
 
+  // Listen to SW messages — Background Sync fires sync event in SW, which
+  // then posts BACKGROUND_SYNC to all open clients.
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', (event) => {
+      if (event.data?.type === 'BACKGROUND_SYNC') {
+        syncToBackend()
+      }
+    })
+  }
+
   syncToBackend()
   _interval = setInterval(syncToBackend, 30_000)
 
@@ -135,7 +196,12 @@ export function startAutoSync() {
     setStatus('syncing')
     syncToBackend()
   })
-  window.addEventListener('offline', () => setStatus('pending'))
+
+  window.addEventListener('offline', () => {
+    setStatus('pending')
+    // Register background sync so SW notifies us when connectivity returns
+    registerBackgroundSync()
+  })
 }
 
 export function stopAutoSync() {

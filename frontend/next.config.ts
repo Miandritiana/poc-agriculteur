@@ -15,10 +15,10 @@ const pwaConfig = withPWA({
       urlPattern: ({ SameOrigin, url }: any) => {
         if (!SameOrigin) return false
         const { pathname } = url
-        return pathname === '/' || 
-               pathname.startsWith('/map') || 
-               pathname.startsWith('/intervention') || 
-               pathname.startsWith('/ift') || 
+        return pathname === '/' ||
+               pathname.startsWith('/map') ||
+               pathname.startsWith('/intervention') ||
+               pathname.startsWith('/ift') ||
                pathname.startsWith('/export')
       },
       handler: 'NetworkFirst',

@@ -1,7 +1,8 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import { computeIFTExploitation, IFTExploitationResult } from '@/lib/ift'
+import { useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { computeIFTExploitation } from '@/lib/ift'
 import { seedDevData } from '@/lib/seed-dev'
 import { ChevronDown, ChevronRight, RefreshCw, FlaskConical } from 'lucide-react'
 import PDFExport from '@/components/PDFExport'
@@ -30,24 +31,11 @@ function IFTBar({ value, max }: { value: number; max: number }) {
 }
 
 export default function IFTPage() {
-  const [result, setResult] = useState<IFTExploitationResult | null>(null)
-  const [loading, setLoading] = useState(true)
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
 
-  const load = async () => {
-    setLoading(true)
-    try {
-      const data = await computeIFTExploitation()
-      setResult(data)
-    } catch (e) {
-      console.error('IFT computation failed', e)
-      setResult(null)
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  useEffect(() => { load() }, [])
+  // Re-runs automatically whenever parcelles or interventions change in Dexie
+  // (covers both local writes and data pulled from backend by sync)
+  const result = useLiveQuery(() => computeIFTExploitation(), [])
 
   const toggle = (id: string) => {
     setExpanded(prev => {
@@ -61,11 +49,8 @@ export default function IFTPage() {
     })
   }
 
-  const maxIFT = result
-    ? Math.max(...result.ift_par_parcelle.map(p => p.ift_total), 1)
-    : 1
-
-  if (loading) {
+  // undefined = still loading (Dexie query in flight)
+  if (result === undefined) {
     return (
       <div className="min-h-screen flex items-center justify-center text-gray-400">
         <RefreshCw className="animate-spin mr-2" size={18} /> Calcul IFT…
@@ -73,7 +58,7 @@ export default function IFTPage() {
     )
   }
 
-  if (!result || result.ift_par_parcelle.length === 0) {
+  if (result.ift_par_parcelle.length === 0) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center px-6 text-center">
         <p className="text-4xl mb-3">📊</p>
@@ -83,10 +68,7 @@ export default function IFTPage() {
         </p>
         {process.env.NODE_ENV === 'development' && (
           <button
-            onClick={async () => {
-              await seedDevData()
-              load()
-            }}
+            onClick={() => seedDevData()}
             className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-xl hover:bg-indigo-700 transition-colors"
           >
             <FlaskConical size={15} />
@@ -97,6 +79,8 @@ export default function IFTPage() {
     )
   }
 
+  const maxIFT = Math.max(...result.ift_par_parcelle.map(p => p.ift_total), 1)
+
   return (
     <div className="min-h-screen bg-gray-50 pb-24">
       {/* Header */}
@@ -106,9 +90,7 @@ export default function IFTPage() {
             <h1 className="text-lg font-bold text-gray-800">Tableau de bord IFT</h1>
             <p className="text-xs text-gray-400">Indice de Fréquence de Traitement</p>
           </div>
-          <button onClick={load} className="p-2 text-gray-400 hover:text-gray-600">
-            <RefreshCw size={16} />
-          </button>
+          <RefreshCw size={16} className="text-green-500" />
         </div>
       </div>
 

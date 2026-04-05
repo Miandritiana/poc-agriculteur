@@ -3,9 +3,9 @@
 //  Ensures offline functionality for Next.js App Router
 // ============================================================
 
-const CACHE_NAME = 'fieldlog-app-v2'
-const STATIC_CACHE = 'fieldlog-static-v2'
-const API_CACHE = 'fieldlog-api-v2'
+const CACHE_NAME = 'fieldlog-app-v3'
+const STATIC_CACHE = 'fieldlog-static-v3'
+const API_CACHE = 'fieldlog-api-v3'
 
 const APP_SHELL = [
   '/',
@@ -83,7 +83,7 @@ async function staleWhileRevalidate(request, cacheName) {
   const network = fetch(request).then((res) => {
     if (res.ok) cache.put(request, res.clone())
     return res
-  }).catch(() => null)
+  }).catch(() => new Response('', { status: 503, statusText: 'Offline' }))
   return cached || network
 }
 
@@ -120,3 +120,21 @@ async function networkFirst(request, cacheName, isNav = false) {
     return new Response('Offline', { status: 503 })
   }
 }
+
+// ── Background Sync ──────────────────────────────────────────────────────────
+// When the device comes back online (even with the app in background),
+// the browser fires a 'sync' event. We notify all open clients so they
+// run the full sync (which lives in lib/sync.ts and uses Dexie).
+self.addEventListener('sync', (event) => {
+  if (event.tag === 'fieldlog-sync') {
+    event.waitUntil(
+      self.clients
+        .matchAll({ includeUncontrolled: true, type: 'window' })
+        .then((clients) => {
+          clients.forEach((client) =>
+            client.postMessage({ type: 'BACKGROUND_SYNC' })
+          )
+        })
+    )
+  }
+})

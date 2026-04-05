@@ -1,13 +1,14 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '@/lib/db'
 import { v4 as uuidv4 } from 'uuid'
 import BarcodeScannerDynamic from '@/components/BarcodeScannerDynamic'
 import { findByAMM, findByGTIN, searchByName, getCommonProduits, EphyProduit } from '@/lib/ephy-products'
 
 interface Parcelle {
-  id: string
+  id?: string
   nom: string
   culture: string
   surface_ha: number
@@ -20,11 +21,9 @@ const USER_ID = 'default-user'
 
 export default function InterventionPage() {
   const [step, setStep] = useState<Step>('parcelle')
-  const [parcelles, setParcelles] = useState<Parcelle[]>([])
   const [selectedParcelle, setSelectedParcelle] = useState<Parcelle | null>(null)
   const [showScanner, setShowScanner] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
-  const [searchResults, setSearchResults] = useState<EphyProduit[]>([])
   const [selectedProduit, setSelectedProduit] = useState<EphyProduit | null>(null)
   const [scanError, setScanError] = useState<string | null>(null)
   const [dateIntervention, setDateIntervention] = useState(new Date().toISOString().split('T')[0])
@@ -35,19 +34,12 @@ export default function InterventionPage() {
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
 
-  useEffect(() => {
-    db.parcelles.toArray().then(rows => setParcelles(rows as Parcelle[]))
-    // Load initial products
-    getCommonProduits().then(setSearchResults)
-  }, [])
-
-  useEffect(() => {
-    if (searchQuery.length < 2) { 
-      getCommonProduits().then(setSearchResults)
-      return 
-    }
-    searchByName(searchQuery).then(setSearchResults)
-  }, [searchQuery])
+  // Live queries — automatically re-render when Dexie is updated by sync
+  const parcelles = useLiveQuery(() => db.parcelles.toArray(), []) ?? []
+  const searchResults = useLiveQuery(
+    () => searchQuery.length >= 2 ? searchByName(searchQuery) : getCommonProduits(),
+    [searchQuery]
+  ) ?? []
 
   useEffect(() => {
     if (selectedParcelle) setSurfaceTraitee(String(selectedParcelle.surface_ha))
@@ -83,7 +75,7 @@ export default function InterventionPage() {
         id: uuidv4(),
         exploitation_id: EXPLOITATION_ID,
         user_id: USER_ID,
-        parcelle_id: selectedParcelle.id,
+        parcelle_id: selectedParcelle.id!,
         date_intervention: dateIntervention,
         produit_nom: selectedProduit.nom_commercial,
         produit_amm: selectedProduit.amm,

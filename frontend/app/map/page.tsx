@@ -13,7 +13,7 @@ interface SaveModalState {
   surface_ha: number
 }
 
-const EXPLOITATION_ID = 'default-exploitation'
+const EXPLOITATION_ID = 'poc-exploit'
 const USER_ID = 'default-user'
 
 // Multiple tile sources as fallback
