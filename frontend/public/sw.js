@@ -97,7 +97,7 @@ async function cacheFirst(request, cacheName) {
         cache.put(request, res.clone())
     }
     return res
-  } catch (e) {
+  } catch {
     return new Response('Offline', { status: 503 })
   }
 }
@@ -110,7 +110,7 @@ async function networkFirst(request, cacheName, isNav = false) {
       cache.put(request, res.clone())
     }
     return res
-  } catch (e) {
+  } catch {
     const cached = await caches.match(request)
     if (cached) return cached
     if (isNav) {
