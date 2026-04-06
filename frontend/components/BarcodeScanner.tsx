@@ -1,7 +1,7 @@
 'use client'
 
-import { useEffect, useRef, useState, useCallback } from 'react'
-import { BrowserMultiFormatReader } from '@zxing/browser'
+import { useEffect, useRef, useState } from 'react'
+import { BrowserMultiFormatReader, IScannerControls } from '@zxing/browser'
 import { NotFoundException } from '@zxing/library'
 
 interface BarcodeScannerProps {
@@ -16,15 +16,16 @@ export default function BarcodeScanner({ onScan, onClose }: BarcodeScannerProps)
   const [detected, setDetected] = useState(false)
   const [manualCode, setManualCode] = useState('')
   const [showManual, setShowManual] = useState(false)
-  const controlsRef = useRef<any>(null)
+  const controlsRef = useRef<IScannerControls | null>(null)
 
   useEffect(() => {
     // Check if we are on a secure origin (localhost or HTTPS)
     const secure = window.isSecureContext || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
-    setIsSecure(secure)
+    // Delay state update to avoid synchronous cascading render warning
+    Promise.resolve().then(() => setIsSecure(secure))
 
     if (!secure) {
-      setError("Le navigateur bloque la caméra sur les connexions non-sécurisées (HTTP). Utilisez HTTPS ou testez sur localhost.")
+      Promise.resolve().then(() => setError("Le navigateur bloque la caméra sur les connexions non-sécurisées (HTTP). Utilisez HTTPS ou testez sur localhost."))
       return
     }
 
@@ -50,14 +51,15 @@ export default function BarcodeScanner({ onScan, onClose }: BarcodeScannerProps)
           }
         )
         controlsRef.current = controls
-      } catch (e: any) {
-        console.error('Scanner init error:', e)
-        if (e.name === 'NotAllowedError') {
+      } catch (e: unknown) {
+        const error = e as Error
+        console.error('Scanner init error:', error)
+        if (error.name === 'NotAllowedError') {
           setError('Accès caméra refusé.')
-        } else if (e.name === 'NotFoundError') {
+        } else if (error.name === 'NotFoundError') {
           setError('Aucune caméra détectée.')
         } else {
-          setError(`Erreur: ${e.message || 'inconnue'}`)
+          setError(`Erreur: ${error.message || 'inconnue'}`)
         }
       }
     }

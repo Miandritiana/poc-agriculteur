@@ -22,7 +22,8 @@ export function Navbar() {
   const [mounted, setMounted] = useState(false)
 
   useEffect(() => {
-    setMounted(true)
+    // Delay state update to avoid synchronous cascading render warning
+    Promise.resolve().then(() => setMounted(true))
   }, [])
 
   // Start auto-sync once at app level

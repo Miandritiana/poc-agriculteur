@@ -12,7 +12,7 @@ const pwaConfig = withPWA({
   runtimeCaching: [
     // ── Navigation (Pages) — NetworkFirst for offline shell ────────────
     {
-      urlPattern: ({ SameOrigin, url }: any) => {
+      urlPattern: ({ SameOrigin, url }: { SameOrigin: boolean; url: URL }) => {
         if (!SameOrigin) return false
         const { pathname } = url
         return pathname === '/' ||

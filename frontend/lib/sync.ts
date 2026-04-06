@@ -62,8 +62,9 @@ async function syncTable<T extends { id?: string; synced: boolean }>(
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       })
-    } catch (fetchErr: any) {
-      console.error(`Sync fetch failed to ${API_URL}/${endpoint}:`, fetchErr.message)
+    } catch (fetchErr: unknown) {
+      const error = fetchErr as Error
+      console.error(`Sync fetch failed to ${API_URL}/${endpoint}:`, error.message)
       throw fetchErr
     }
 
@@ -73,7 +74,7 @@ async function syncTable<T extends { id?: string; synced: boolean }>(
       // Reactive fix: if we hit a FK violation on parcelle_id, it means the
       // parcelle is missing on the server. Mark it for re-sync.
       if (errBody.includes('interventions_parcelle_id_fkey')) {
-        const pId = (record as any).parcelle_id
+        const pId = (record as T & { parcelle_id?: string | number }).parcelle_id
         if (pId) {
           // Look up by ID (numeric or string) to be safe
           const p = (await db.parcelles.get(pId)) || (await db.parcelles.get(Number(pId)))
@@ -99,7 +100,7 @@ async function syncTable<T extends { id?: string; synced: boolean }>(
       }
       // Replace the local numeric record with a UUID record to maintain client-server parity
       await table.delete(record.id!)
-      await (table.put as any)({ ...record, id: serverId, synced: true })
+      await table.put({ ...record, id: serverId, synced: true } as T)
     } else {
       // Cast to `any` — Dexie's UpdateSpec generic doesn't accept Partial<T> directly
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -160,7 +161,7 @@ async function registerBackgroundSync() {
     const reg = await navigator.serviceWorker.ready
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     if ('sync' in reg) await (reg as any).sync.register('fieldlog-sync')
-  } catch (_) {
+  } catch {
     // Background Sync not supported in this browser — no-op
   }
 }
@@ -182,8 +183,7 @@ export async function syncToBackend() {
     [db.stock, 'stock'],
   ] as const) {
     try {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      await syncTable(table as any, endpoint)
+      await syncTable(table as import('dexie').Table<{id?: string, synced: boolean}, import('dexie').IndexableType>, endpoint)
     } catch (e) {
       console.error(`Push ${endpoint} failed:`, e)
       pushError = true

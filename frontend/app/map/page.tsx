@@ -242,7 +242,7 @@ export default function MapPage() {
         if (map && map.getZoom() >= 13 && map.isStyleLoaded()) fetchRPG(map)
       })
 
-      const updateArea = (e: any) => {
+      const updateArea = (e: { features?: Array<{ geometry: Geometry }> }) => {
         const feature = e.features?.[0]
         if (!feature) return
         const area = computeArea(feature.geometry)

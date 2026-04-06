@@ -16,7 +16,8 @@ export function usePWA() {
   useEffect(() => {
     // Set initial state on mount
     if (typeof navigator !== 'undefined') {
-      setIsOffline(!navigator.onLine)
+      // Delay state update to avoid synchronous cascading render warning
+      Promise.resolve().then(() => setIsOffline(!navigator.onLine))
     }
     // --- Install prompt ---
     const onBeforeInstall = (e: Event) => {
