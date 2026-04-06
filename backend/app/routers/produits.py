@@ -3,11 +3,40 @@ from uuid import uuid4, UUID
 from datetime import datetime
 from typing import Optional, Any
 from app.db.database import get_supabase_client
+from pydantic import BaseModel
 import traceback
 import logging
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/produits", tags=["produits"])
+
+
+class ProduitCreate(BaseModel):
+    amm: str
+    nom_commercial: str
+    substance_active: Optional[str] = None
+    gtin: Optional[str] = None
+    type_produit: Optional[str] = None
+    culture_cible: Optional[str] = None
+    dose_homologuee: Optional[float] = None
+    unite: Optional[str] = None
+    ift_reference: Optional[float] = 1.0
+
+    model_config = {
+        "json_schema_extra": {
+            "example": {
+                "amm": "2090076",
+                "nom_commercial": "ROUNDUP STAR 360",
+                "substance_active": "glyphosate",
+                "gtin": "3700936098765",
+                "type_produit": "herbicide",
+                "culture_cible": "Céréales, Maïs, Colza",
+                "dose_homologuee": 3.0,
+                "unite": "L/ha",
+                "ift_reference": 1.0
+            }
+        }
+    }
 
 
 def valid_uuid(val: Optional[Any]) -> str:
@@ -80,31 +109,10 @@ def get_produit(produit_id: str):
 
 # POST create
 @router.post("/")
-async def create_produit(request: Request):
-    try:
-        raw = await request.json()
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Invalid JSON: {e}")
-
+async def create_produit(body: ProduitCreate):
     try:
         supabase = get_supabase_client()
-        data = {
-            "id": valid_uuid(raw.get("id")),
-            "amm": raw.get("amm", "").strip(),
-            "nom_commercial": raw.get("nom_commercial", "").strip(),
-            "substance_active": raw.get("substance_active"),
-            "type_produit": raw.get("type_produit"),
-            "culture_cible": raw.get("culture_cible"),
-            "dose_homologuee": (
-                float(raw["dose_homologuee"])
-                if raw.get("dose_homologuee") is not None
-                else None
-            ),
-            "unite": raw.get("unite"),
-            "ift_reference": float(raw.get("ift_reference", 1.0)),
-            "updated_at": datetime.utcnow().isoformat(),
-        }
-        data = {k: v for k, v in data.items() if v is not None}
+        data = {k: v for k, v in body.model_dump().items() if v is not None}
         response = supabase.table("produits").upsert(data).execute()
         return response.data
     except Exception as e:
@@ -150,4 +158,4 @@ def delete_produit(produit_id: str):
         return {"message": "Produit supprimé"}
     except Exception as e:
         logger.error(traceback.format_exc())
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e))

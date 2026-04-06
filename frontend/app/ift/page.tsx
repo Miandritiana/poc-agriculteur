@@ -1,11 +1,10 @@
 'use client'
 
 import { useState } from 'react'
-import { useLiveQuery } from 'dexie-react-hooks'
+import { useDexieQuery } from '@/hooks/use-dexie-query'
 import { computeIFTExploitation } from '@/lib/ift'
-import { seedDevData } from '@/lib/seed-dev'
-import { ChevronDown, ChevronRight, RefreshCw, FlaskConical } from 'lucide-react'
-import PDFExport from '@/components/PDFExport'
+import { syncToBackend } from '@/lib/sync'
+import { ChevronDown, ChevronRight, RefreshCw } from 'lucide-react'
 
 function IFTBadge({ value }: { value: number }) {
   const color =
@@ -32,10 +31,21 @@ function IFTBar({ value, max }: { value: number; max: number }) {
 
 export default function IFTPage() {
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
+  const [syncing, setSyncing] = useState(false)
+  const [tick, setTick] = useState(0)
 
-  // Re-runs automatically whenever parcelles or interventions change in Dexie
-  // (covers both local writes and data pulled from backend by sync)
-  const result = useLiveQuery(() => computeIFTExploitation(), [])
+  // tick in deps re-runs the query after manual refresh
+  const result = useDexieQuery(() => computeIFTExploitation(), [tick])
+
+  async function handleRefresh() {
+    setSyncing(true)
+    try {
+      await syncToBackend()
+      setTick(t => t + 1)
+    } finally {
+      setSyncing(false)
+    }
+  }
 
   const toggle = (id: string) => {
     setExpanded(prev => {
@@ -66,15 +76,14 @@ export default function IFTPage() {
         <p className="text-sm text-gray-400 mb-4">
           Enregistrez des parcelles et des interventions pour voir votre IFT.
         </p>
-        {process.env.NODE_ENV === 'development' && (
-          <button
-            onClick={() => seedDevData()}
-            className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-xl hover:bg-indigo-700 transition-colors"
-          >
-            <FlaskConical size={15} />
-            Charger données de test
-          </button>
-        )}
+        <button
+          onClick={handleRefresh}
+          disabled={syncing}
+          className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white text-sm font-medium rounded-xl hover:bg-green-700 disabled:opacity-50 transition-colors"
+        >
+          <RefreshCw size={15} className={syncing ? 'animate-spin' : ''} />
+          {syncing ? 'Synchronisation…' : 'Synchroniser'}
+        </button>
       </div>
     )
   }
@@ -90,7 +99,9 @@ export default function IFTPage() {
             <h1 className="text-lg font-bold text-gray-800">Tableau de bord IFT</h1>
             <p className="text-xs text-gray-400">Indice de Fréquence de Traitement</p>
           </div>
-          <RefreshCw size={16} className="text-green-500" />
+          <button onClick={handleRefresh} disabled={syncing} className="p-1.5 rounded-lg hover:bg-gray-100 disabled:opacity-50 transition-colors">
+            <RefreshCw size={16} className={syncing ? 'text-green-500 animate-spin' : 'text-green-500'} />
+          </button>
         </div>
       </div>
 
@@ -117,9 +128,6 @@ export default function IFTPage() {
             <span>Surface totale : <strong>{result.surface_totale_ha} ha</strong></span>
           </div>
         </div>
-
-        {/* Export buttons */}
-        <PDFExport data={result} />
 
         {/* IFT formula reminder */}
         <div className="bg-blue-50 border border-blue-100 rounded-xl px-4 py-3 text-xs text-blue-600">

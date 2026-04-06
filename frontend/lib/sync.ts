@@ -69,12 +69,42 @@ async function syncTable<T extends { id?: string; synced: boolean }>(
 
     if (!res.ok) {
       const errBody = await res.text().catch(() => '(no body)')
+
+      // Reactive fix: if we hit a FK violation on parcelle_id, it means the
+      // parcelle is missing on the server. Mark it for re-sync.
+      if (errBody.includes('interventions_parcelle_id_fkey')) {
+        const pId = (record as any).parcelle_id
+        if (pId) {
+          // Look up by ID (numeric or string) to be safe
+          const p = (await db.parcelles.get(pId)) || (await db.parcelles.get(Number(pId)))
+          if (p) await db.parcelles.update(p.id!, { synced: false })
+        }
+      }
+
       console.error(`${endpoint} ${res.status} detail:`, errBody, 'payload:', JSON.stringify(payload))
       throw new Error(`${endpoint} sync failed: ${res.status}`)
     }
-    // Cast to `any` — Dexie's UpdateSpec generic doesn't accept Partial<T> directly
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (table.update as any)(record.id!, { synced: true })
+
+    // Capture the server response to see if we received a new UUID
+    const serverRecords = await res.json().catch(() => [])
+    const serverId = serverRecords[0]?.id
+
+    // ID Reconciliation: if the server ID is a UUID and ours is numeric, swap them locally
+    if (serverId && serverId !== record.id) {
+      console.log(`Reconciling ${endpoint} ID: ${record.id} -> ${serverId}`)
+      if (endpoint === 'parcelles') {
+        // Update all interventions referring to the old local ID to use the new UUID
+        await db.interventions.where('parcelle_id').equals(String(record.id)).modify({ parcelle_id: serverId })
+        await db.interventions.where('parcelle_id').equals(Number(record.id)).modify({ parcelle_id: serverId })
+      }
+      // Replace the local numeric record with a UUID record to maintain client-server parity
+      await table.delete(record.id!)
+      await (table.put as any)({ ...record, id: serverId, synced: true })
+    } else {
+      // Cast to `any` — Dexie's UpdateSpec generic doesn't accept Partial<T> directly
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await (table.update as any)(record.id!, { synced: true })
+    }
   }
 }
 
@@ -147,9 +177,9 @@ export async function syncToBackend() {
   //    never blocks the others or the pull phase.
   let pushError = false
   for (const [table, endpoint] of [
-    [db.parcelles,    'parcelles'],
-    [db.interventions,'interventions'],
-    [db.stock,        'stock'],
+    [db.parcelles, 'parcelles'],
+    [db.interventions, 'interventions'],
+    [db.stock, 'stock'],
   ] as const) {
     try {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -157,6 +187,8 @@ export async function syncToBackend() {
     } catch (e) {
       console.error(`Push ${endpoint} failed:`, e)
       pushError = true
+      // If parcelles fail, stop pushing interventions/stock as they depend on parcelles
+      if (endpoint === 'parcelles') break
     }
   }
 
@@ -189,8 +221,18 @@ export function startAutoSync() {
     })
   }
 
+  // Correct initial status based on actual network state
+  if (!navigator.onLine) setStatus('pending')
+
   syncToBackend()
-  _interval = setInterval(syncToBackend, 30_000)
+  _interval = setInterval(() => {
+    // Re-check network on every tick — DevTools offline doesn't always fire the event
+    if (!navigator.onLine) {
+      setStatus('pending')
+      return
+    }
+    syncToBackend()
+  }, 30_000)
 
   window.addEventListener('online', () => {
     setStatus('syncing')
@@ -201,6 +243,11 @@ export function startAutoSync() {
     setStatus('pending')
     // Register background sync so SW notifies us when connectivity returns
     registerBackgroundSync()
+  })
+
+  // Catch DevTools offline toggle which sometimes doesn't fire the offline event
+  document.addEventListener('visibilitychange', () => {
+    if (!navigator.onLine) setStatus('pending')
   })
 }
 

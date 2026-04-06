@@ -307,6 +307,7 @@ export default function MapPage() {
       culture,
       surface_ha: modal.surface_ha,
       geojson: modal.geojson,
+      created_at: new Date().toISOString(),
       synced: false,
     })
     // Refresh blue parcelles on map

@@ -8,6 +8,7 @@ export interface Parcelle {
   culture: string
   surface_ha: number
   geojson: object
+  created_at?: string       // ISO timestamp set on device at creation
   synced: boolean
 }
 
@@ -24,6 +25,7 @@ export interface Intervention {
   surface_traitee: number
   dar?: number              // Délai Avant Récolte (jours)
   dre?: number              // Délai de Rentrée (heures)
+  created_at?: string       // ISO timestamp set on device at creation
   synced: boolean
 }
 
@@ -76,6 +78,12 @@ class FieldLogDB extends Dexie {
   constructor() {
     super('fieldlog-pro')
 
+    // If another tab opens a newer schema version, close this connection so the
+    // upgrade isn't blocked indefinitely (which would cause all queries to hang).
+    this.on('versionchange', () => {
+      this.close()
+    })
+
     // version 1 — original schema (DO NOT MODIFY)
     this.version(1).stores({
       parcelles: '++id, exploitation_id, user_id, synced',
@@ -117,7 +125,32 @@ class FieldLogDB extends Dexie {
       parcelles_cache: 'cache_key, cached_at',
     })
 
+    // version 6 — drop produits so we can change its primary key.
+    // Dexie forbids in-place primary key changes; drop + recreate is the only way.
+    this.version(6).stores({
+      parcelles: '++id, exploitation_id, user_id, synced',
+      interventions: '++id, parcelle_id, user_id, exploitation_id, synced',
+      produits: null,
+      stock: '++id, exploitation_id, user_id, produit_amm, synced',
+      parcelles_cache: 'cache_key, cached_at',
+    })
+
+    // version 7 — recreate produits with amm as primary key.
+    // amm is the natural unique identifier; bulkPut now correctly upserts by AMM.
+    this.version(7).stores({
+      parcelles: '++id, exploitation_id, user_id, synced',
+      interventions: '++id, parcelle_id, user_id, exploitation_id, synced',
+      produits: 'amm, id, gtin, type_produit, synced',
+      stock: '++id, exploitation_id, user_id, produit_amm, synced',
+      parcelles_cache: 'cache_key, cached_at',
+    })
+
   }
 }
 
-export const db = new FieldLogDB()
+// Guard: only instantiate Dexie in the browser.
+// Next.js SSR evaluates client-component imports on the server — Dexie fails
+// silently there, which corrupts the singleton used on the client.
+export const db: FieldLogDB = typeof window !== 'undefined'
+  ? new FieldLogDB()
+  : (null as unknown as FieldLogDB)

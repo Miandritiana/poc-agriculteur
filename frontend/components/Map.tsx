@@ -371,6 +371,7 @@ export default function Map() {
       culture: editCulture.trim(),
       surface_ha: selected.surface_ha,
       geojson: selected.geojson,
+      created_at: new Date().toISOString(),
       synced: false,
     })
 

@@ -12,21 +12,23 @@ export async function syncEphyWithBackend() {
   try {
     const res = await fetch(`${API_URL}/produits`)
     if (!res.ok) throw new Error(`E-PHY sync failed: ${res.status}`)
-    
+
     const products: EphyProduit[] = await res.json()
-    
-    // Bulk put to Dexie (upsert based on ID if primary key is 'id' or 'amm')
-    // Since our Dexie schema for 'produits' is '++id, amm, ...', it will use 'id'.
-    await db.produits.bulkPut(products.map(p => ({ ...p, synced: true })))
-    console.log(`Synced ${products.length} E-PHY products.`)
+    if (!products.length) return
+
+    // Primary key is now 'amm' — bulkPut correctly upserts by AMM number
+    await db.produits.bulkPut(
+      products.map(p => ({ ...p, synced: true }))
+    )
+    console.log(`[E-PHY] synced ${products.length} products into IndexedDB`)
   } catch (e) {
-    console.error('E-PHY sync error:', e)
+    console.warn('[E-PHY] sync error:', e)
   }
 }
 
-/** Quick lookup by AMM number */
+/** Quick lookup by AMM number (amm is now the primary key) */
 export async function findByAMM(amm: string): Promise<EphyProduit | undefined> {
-  return await db.produits.where('amm').equals(amm.trim()).first()
+  return await db.produits.get(amm.trim())
 }
 
 /** Quick lookup by GTIN/EAN number (barcode scan result) */

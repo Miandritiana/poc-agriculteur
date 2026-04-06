@@ -258,9 +258,9 @@ export default function ExportPage() {
         </div>
 
         {/* Info */}
-        <div className="bg-gray-100 rounded-xl px-4 py-3 text-xs text-gray-500">
+        {/* <div className="bg-gray-100 rounded-xl px-4 py-3 text-xs text-gray-500">
           Les PDF sont générés directement sur votre appareil — <strong>fonctionne hors connexion</strong>. Aucune donnée n&apos;est envoyée à un serveur.
-        </div>
+        </div> */}
       </div>
     </div>
   )

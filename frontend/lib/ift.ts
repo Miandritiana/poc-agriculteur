@@ -49,12 +49,10 @@ export function computeIFT(
 }
 
 /** Load all data from Dexie and compute IFT for every parcelle */
-export async function computeIFTExploitation(
-  exploitation_id: string = 'poc-exploit'
-): Promise<IFTExploitationResult> {
+export async function computeIFTExploitation(): Promise<IFTExploitationResult> {
   const [parcelles, interventions] = await Promise.all([
-    db.parcelles.filter(p => p.exploitation_id === exploitation_id).toArray(),
-    db.interventions.filter(i => i.exploitation_id === exploitation_id).toArray(),
+    db.parcelles.toArray(),
+    db.interventions.toArray(),
   ])
 
 
@@ -113,7 +111,7 @@ export async function computeIFTExploitation(
   const total_interventions = interventions.length
 
   return {
-    exploitation_id,
+    exploitation_id: 'all',
     ift_global: Math.round(ift_global * 1000) / 1000,
     ift_par_parcelle,
     total_interventions,

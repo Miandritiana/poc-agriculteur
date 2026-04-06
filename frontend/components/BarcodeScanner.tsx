@@ -34,14 +34,14 @@ export default function BarcodeScanner({ onScan, onClose }: BarcodeScannerProps)
       try {
         if (!videoRef.current) return
 
-        // Using decodeFromVideoDevice handles the stream and play() internally
-        const controls = await codeReader.decodeFromVideoDevice(
-          undefined, // undefined picks the default (back) camera
+        // Use facingMode: environment to force back camera on mobile
+        const controls = await codeReader.decodeFromConstraints(
+          { video: { facingMode: { ideal: 'environment' } } },
           videoRef.current,
           (result, err) => {
             if (result) {
               setDetected(true)
-              controls.stop()
+              controlsRef.current?.stop()
               setTimeout(() => onScan(result.getText()), 500)
             }
             if (err && !(err instanceof NotFoundException)) {
@@ -94,18 +94,25 @@ export default function BarcodeScanner({ onScan, onClose }: BarcodeScannerProps)
         />
 
         {!error && !detected && !showManual && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-            <div className="absolute inset-0 bg-black/40" />
-            <div className="relative z-10 w-72 h-36 border-2 border-dashed border-white/30 rounded-lg">
+          <div className="absolute inset-0 flex flex-col items-center justify-center">
+            <div className="absolute inset-0 bg-black/40 pointer-events-none" />
+            <div className="relative z-10 w-72 h-36 border-2 border-dashed border-white/30 rounded-lg pointer-events-none">
               <div className="absolute left-0 right-0 h-0.5 bg-green-400 top-1/2 animate-pulse" />
               <span className="absolute top-0 left-0 w-6 h-6 border-t-4 border-l-4 border-green-400 rounded-tl-md" />
               <span className="absolute top-0 right-0 w-6 h-6 border-t-4 border-r-4 border-green-400 rounded-tr-md" />
               <span className="absolute bottom-0 left-0 w-6 h-6 border-b-4 border-l-4 border-green-400 rounded-bl-md" />
               <span className="absolute bottom-0 right-0 w-6 h-6 border-b-4 border-r-4 border-green-400 rounded-br-md" />
             </div>
-            <p className="mt-6 text-white text-xs font-medium bg-black/50 px-3 py-1 rounded-full uppercase tracking-wider">
+            <p className="mt-6 text-white text-xs font-medium bg-black/50 px-3 py-1 rounded-full uppercase tracking-wider pointer-events-none">
               {isSecure ? 'Viser le code-barres' : 'Sécurité requise'}
             </p>
+            {/* Always-visible manual entry button */}
+            <button
+              onClick={() => setShowManual(true)}
+              className="absolute bottom-8 left-1/2 -translate-x-1/2 bg-white/20 border border-white/40 text-white px-5 py-2.5 rounded-xl text-sm font-medium backdrop-blur-sm"
+            >
+              Saisir le numéro AMM manuellement
+            </button>
           </div>
         )}
 

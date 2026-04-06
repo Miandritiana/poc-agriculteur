@@ -59,6 +59,7 @@ class Produit(Base):
     dose_homologuee = Column(Float, nullable=True)
     unite = Column(String, nullable=True)          # L/ha | kg/ha | g/ha
     ift_reference = Column(Float, default=1.0)
+    created_at = Column(DateTime, server_default=func.now())
     updated_at = Column(DateTime, server_default=func.now())
 
 

@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { useLiveQuery } from 'dexie-react-hooks'
+import { useDexieQuery } from '@/hooks/use-dexie-query'
 import { db } from '@/lib/db'
 import { v4 as uuidv4 } from 'uuid'
 import BarcodeScannerDynamic from '@/components/BarcodeScannerDynamic'
@@ -9,6 +9,7 @@ import { findByAMM, findByGTIN, searchByName, getCommonProduits, EphyProduit } f
 
 interface Parcelle {
   id?: string
+  exploitation_id?: string
   nom: string
   culture: string
   surface_ha: number
@@ -32,11 +33,10 @@ export default function InterventionPage() {
   const [dar, setDar] = useState('')
   const [dre, setDre] = useState('')
   const [saving, setSaving] = useState(false)
-  const [saved, setSaved] = useState(false)
+  const [toast, setToast] = useState(false)
 
-  // Live queries — automatically re-render when Dexie is updated by sync
-  const parcelles = useLiveQuery(() => db.parcelles.toArray(), []) ?? []
-  const searchResults = useLiveQuery(
+  const parcelles = useDexieQuery(() => db.parcelles.toArray(), []) ?? []
+  const searchResults = useDexieQuery(
     () => searchQuery.length >= 2 ? searchByName(searchQuery) : getCommonProduits(),
     [searchQuery]
   ) ?? []
@@ -73,7 +73,7 @@ export default function InterventionPage() {
     try {
       await db.interventions.add({
         id: uuidv4(),
-        exploitation_id: EXPLOITATION_ID,
+        exploitation_id: selectedParcelle.exploitation_id ?? EXPLOITATION_ID,
         user_id: USER_ID,
         parcelle_id: selectedParcelle.id!,
         date_intervention: dateIntervention,
@@ -84,9 +84,13 @@ export default function InterventionPage() {
         surface_traitee: parseFloat(surfaceTraitee),
         dar: dar ? parseInt(dar) : undefined,
         dre: dre ? parseInt(dre) : undefined,
+        created_at: new Date().toISOString(),
         synced: false,
       })
-      setSaved(true)
+      // Show toast then reset
+      setToast(true)
+      setTimeout(() => setToast(false), 3000)
+      reset()
     } catch (e) {
       console.error('Save intervention failed', e)
     } finally {
@@ -101,7 +105,6 @@ export default function InterventionPage() {
     setSearchQuery('')
     setDoseAppliquee('')
     setSurfaceTraitee('')
-    setSaved(false)
     setScanError(null)
   }
 
@@ -111,27 +114,15 @@ export default function InterventionPage() {
          (parseFloat(surfaceTraitee) / selectedParcelle.surface_ha)).toFixed(3)
       : null
 
-  if (saved) {
-    return (
-      <div className="min-h-screen flex flex-col items-center justify-center px-6 bg-gray-50">
-        <div className="text-6xl mb-4">✅</div>
-        <h1 className="text-xl font-semibold text-gray-800 mb-2">Intervention enregistree</h1>
-        <p className="text-sm text-gray-500 mb-2">Sauvegardee hors-ligne — synchronisation auto.</p>
-        {ift && (
-          <div className="bg-green-50 border border-green-200 rounded-lg px-4 py-3 mb-6 text-center">
-            <p className="text-xs text-green-600 font-medium">IFT estime</p>
-            <p className="text-2xl font-bold text-green-700">{ift}</p>
-          </div>
-        )}
-        <button onClick={reset} className="bg-green-600 text-white px-6 py-3 rounded-xl font-medium">
-          Nouvelle intervention
-        </button>
-      </div>
-    )
-  }
-
   return (
     <div className="min-h-screen bg-gray-50 pb-24">
+      {/* Success toast */}
+      {toast && (
+        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-[200] flex items-center gap-2 bg-green-600 text-white px-5 py-3 rounded-2xl shadow-xl text-sm font-medium animate-in fade-in slide-in-from-top-2">
+          ✅ Intervention enregistrée
+        </div>
+      )}
+
       {/* Dynamic scanner — SSR disabled, camera only in browser */}
       {showScanner && (
         <BarcodeScannerDynamic onScan={handleScan} onClose={() => setShowScanner(false)} />

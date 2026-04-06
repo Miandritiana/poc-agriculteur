@@ -34,6 +34,7 @@ class ParcelleCreate(BaseModel):
     culture: Optional[str] = None
     surface_ha: Optional[float] = None
     geojson: Optional[Any] = None
+    created_at: Optional[str] = None
     synced: Optional[bool] = None
 
 
@@ -72,6 +73,7 @@ def create_parcelle(body: ParcelleCreate):
             "culture": body.culture,
             "surface_ha": body.surface_ha,
             "geojson": geojson,
+            "created_at": body.created_at,
             "updated_at": datetime.now(timezone.utc).isoformat(),
             # synced is handled by Pydantic but NOT sent to Supabase
         }

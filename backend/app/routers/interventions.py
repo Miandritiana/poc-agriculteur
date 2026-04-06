@@ -36,6 +36,7 @@ class InterventionCreate(BaseModel):
     surface_traitee: Optional[float] = None
     dar: Optional[int] = None
     dre: Optional[int] = None
+    created_at: Optional[str] = None
     synced: Optional[bool] = None
 
 
@@ -67,6 +68,7 @@ def create_intervention(body: InterventionCreate):
             "surface_traitee": body.surface_traitee,
             "dar": body.dar,
             "dre": body.dre,
+            "created_at": body.created_at,
             # synced is handled by Pydantic but NOT sent to Supabase
         }
 
