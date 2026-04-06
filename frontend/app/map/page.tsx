@@ -142,6 +142,7 @@ export default function MapPage() {
         center: [2.3488, 46.8534],
         zoom: 13,
         maxZoom: 20,
+        clickTolerance: 15,
       })
 
       // Store in ref to allow cleanup even if initMap finishes late
@@ -204,19 +205,29 @@ export default function MapPage() {
           paint: { 'line-color': '#15803d', 'line-width': 2 },
         })
 
-        map?.on('click', 'rpg-fill', (e) => {
-          const feature = e.features?.[0]
+        const handleRPGClick = (e: { point?: { x: number, y: number } }) => {
+          if (!map || !e.point) return
+          // Skip if draw tool is in an active drawing mode
+          const currentMode = drawRef.current?.getMode()
+          if (currentMode && currentMode !== 'simple_select' && currentMode !== 'direct_select') return
+
+          const features = map.queryRenderedFeatures([e.point.x, e.point.y], { layers: ['rpg-fill'] })
+          const feature = features?.[0]
           if (!feature) return
+
           const props = feature.properties as { SURF_PARC?: string }
           let surface = props.SURF_PARC ? parseFloat(props.SURF_PARC) / 10000 : 0
           
-          // Fallback to manual calculation if metadata is missing
           if (surface === 0 && feature.geometry) {
-            surface = computeArea(feature.geometry)
+            surface = computeArea(feature.geometry as Geometry)
           }
 
-          setModal({ open: true, geojson: feature.geometry, surface_ha: Math.round(surface * 100) / 100 })
-        })
+          setModal({ open: true, geojson: feature.geometry as Geometry, surface_ha: Math.round(surface * 100) / 100 })
+        }
+
+        map?.on('click', handleRPGClick)
+        map?.on('touchstart', handleRPGClick)
+
         map?.on('mouseenter', 'rpg-fill', () => {
           const canvas = map?.getCanvas()
           if (canvas) canvas.style.cursor = 'pointer'
@@ -238,9 +249,6 @@ export default function MapPage() {
         })
       })
 
-      map.on('moveend', () => {
-        if (map && map.getZoom() >= 13 && map.isStyleLoaded()) fetchRPG(map)
-      })
 
       const updateArea = (e: { features?: Array<{ geometry: Geometry }> }) => {
         const feature = e.features?.[0]
@@ -408,7 +416,7 @@ export default function MapPage() {
       )}
 
       {modal.open && (
-        <div className="absolute top-4 right-4 w-[calc(100%-2rem)] md:w-80 bg-white rounded-xl shadow-2xl p-6 z-20 border border-gray-100 transition-all duration-300">
+        <div className="absolute top-4 left-4 right-4 md:left-auto md:right-4 md:w-80 bg-white rounded-xl shadow-2xl p-6 z-20 border border-gray-100 transition-all duration-300">
           <div className="w-full">
             <h2 className="text-lg font-semibold mb-1 text-gray-900">Enregistrer la parcelle</h2>
             <p className="text-sm text-gray-500 mb-4">Surface : ~{modal.surface_ha} ha</p>
