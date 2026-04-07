@@ -114,7 +114,7 @@ import { syncEphyWithBackend } from './ephy-products'
 async function pullParcelles() {
   try {
     const res = await fetch(`${API_URL}/parcelles`)
-    if (!res.ok) throw new Error(`Parcelles pull failed: ${res.status}`)
+    // if (!res.ok) throw new Error(`Parcelles pull failed: ${res.status}`)
     const remote: import('./db').Parcelle[] = await res.json()
     await db.parcelles.bulkPut(remote.map(p => ({ ...p, synced: true })))
     console.log(`Pulled ${remote.length} parcelles.`)
@@ -126,7 +126,7 @@ async function pullParcelles() {
 async function pullInterventions() {
   try {
     const res = await fetch(`${API_URL}/interventions`)
-    if (!res.ok) throw new Error(`Interventions pull failed: ${res.status}`)
+    // if (!res.ok) throw new Error(`Interventions pull failed: ${res.status}`)
     const remote: import('./db').Intervention[] = await res.json()
     await db.interventions.bulkPut(remote.map(i => ({ ...i, synced: true })))
     console.log(`Pulled ${remote.length} interventions.`)
