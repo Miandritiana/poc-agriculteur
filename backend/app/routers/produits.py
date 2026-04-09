@@ -50,7 +50,7 @@ def valid_uuid(val: Optional[Any]) -> str:
 
 
 # -- GET all --------------------------------------------------------------
-@router.get("/")
+@router.get("")
 def get_produits():
     try:
         supabase = get_supabase_client()

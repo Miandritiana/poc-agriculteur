@@ -36,7 +36,7 @@ const pwaConfig = withPWA({
       handler: 'NetworkFirst',
       options: {
         cacheName: 'backend-api',
-        networkTimeoutSeconds: 5,
+        networkTimeoutSeconds: 10,
         expiration: {
           maxEntries: 200,
           maxAgeSeconds: 60 * 60 * 24, // 24 hours

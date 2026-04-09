@@ -10,11 +10,23 @@ const API_URL = '/api/backend'
  */
 export async function syncEphyWithBackend() {
   try {
+    console.log('[E-PHY] starting sync...')
     const res = await fetch(`${API_URL}/produits`)
-    if (!res.ok) throw new Error(`E-PHY sync failed: ${res.status}`)
+    if (!res.ok) {
+      const errorText = await res.text().catch(() => 'No detail')
+      throw new Error(`E-PHY sync failed: ${res.status} - ${errorText}`)
+    }
 
     const products: EphyProduit[] = await res.json()
-    if (!products.length) return
+    if (!products || !Array.isArray(products)) {
+      console.warn('[E-PHY] invalid products data received')
+      return
+    }
+
+    if (!products.length) {
+      console.log('[E-PHY] no products to sync')
+      return
+    }
 
     // Primary key is now 'amm' — bulkPut correctly upserts by AMM number
     await db.produits.bulkPut(
@@ -22,7 +34,7 @@ export async function syncEphyWithBackend() {
     )
     console.log(`[E-PHY] synced ${products.length} products into IndexedDB`)
   } catch (e) {
-    console.warn('[E-PHY] sync error:', e)
+    console.error('[E-PHY] sync error:', e)
   }
 }
 

@@ -21,11 +21,10 @@ export default function BarcodeScanner({ onScan, onClose }: BarcodeScannerProps)
   useEffect(() => {
     // Check if we are on a secure origin (localhost or HTTPS)
     const secure = window.isSecureContext || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
-    // Delay state update to avoid synchronous cascading render warning
-    Promise.resolve().then(() => setIsSecure(secure))
+    setIsSecure(secure)
 
     if (!secure) {
-      Promise.resolve().then(() => setError("Le navigateur bloque la caméra sur les connexions non-sécurisées (HTTP). Utilisez HTTPS ou testez sur localhost."))
+      setError("Le navigateur bloque la caméra sur les connexions non-sécurisées (HTTP). Utilisez HTTPS ou testez sur localhost.")
       return
     }
 
@@ -35,31 +34,53 @@ export default function BarcodeScanner({ onScan, onClose }: BarcodeScannerProps)
       try {
         if (!videoRef.current) return
 
-        // Use facingMode: environment to force back camera on mobile
+        console.log('[Scanner] starting decode...')
+        // Use facingMode: environment for back camera
         const controls = await codeReader.decodeFromConstraints(
           { video: { facingMode: { ideal: 'environment' } } },
           videoRef.current,
           (result, err) => {
-            if (result) {
+            if (result && !detected) {
               setDetected(true)
+              
+              // Feedback: Vibration
+              if ('vibrate' in navigator) navigator.vibrate(200)
+              
               controlsRef.current?.stop()
               setTimeout(() => onScan(result.getText()), 500)
             }
             if (err && !(err instanceof NotFoundException)) {
-              console.warn('ZXing error:', err)
+              // We don't log every 'not found' exception as it's common during scanning
+              if (err.name !== 'NotFoundException') {
+                console.debug('ZXing debug:', err)
+              }
             }
           }
         )
         controlsRef.current = controls
+
+        // Workaround for AbortError: play() request interrupted
+        try {
+          if (videoRef.current && videoRef.current.paused) {
+            await videoRef.current.play()
+          }
+        } catch (playError: any) {
+          if (playError.name !== 'AbortError') {
+            console.warn('Video play error:', playError)
+          }
+        }
+
       } catch (e: unknown) {
         const error = e as Error
         console.error('Scanner init error:', error)
         if (error.name === 'NotAllowedError') {
-          setError('Accès caméra refusé.')
+          setError('Caméra bloquée : veuillez autoriser l\'accès dans les paramètres du navigateur ou du site.')
         } else if (error.name === 'NotFoundError') {
-          setError('Aucune caméra détectée.')
+          setError('Aucune caméra trouvée sur cet appareil.')
+        } else if (error.name === 'NotReadableError') {
+          setError('La caméra est déjà utilisée par une autre application.')
         } else {
-          setError(`Erreur: ${error.message || 'inconnue'}`)
+          setError(`Erreur d'initialisation : ${error.message || 'inconnue'}`)
         }
       }
     }
@@ -71,7 +92,7 @@ export default function BarcodeScanner({ onScan, onClose }: BarcodeScannerProps)
         controlsRef.current.stop()
       }
     }
-  }, [onScan])
+  }, [onScan, detected])
 
   function handleManualSubmit() {
     const code = manualCode.trim()
