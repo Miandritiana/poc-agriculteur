@@ -97,7 +97,8 @@ const nextConfig: NextConfig = {
       fullUrl: true,
     },
   },
-  allowedDevOrigins: ['192.168.88.99', '192.168.0.103', 'localhost:3000'],
+  allowedDevOrigins: ['192.168.88.99', '192.168.0.103', 'localhost:3000', '*.ngrok-free.dev', '*.ngrok.io'],
+  // ↑ wildcard covers any ngrok tunnel (free tier changes subdomain each session)
   async rewrites() {
     return [
       {

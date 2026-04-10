@@ -1,24 +1,26 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { BrowserCodeReader, BrowserMultiFormatReader, IScannerControls } from '@zxing/browser'
-import { NotFoundException } from '@zxing/library'
+import { BrowserMultiFormatReader, BrowserCodeReader } from '@zxing/browser'
+
+// iOS Safari is picky about min constraints — keep it simple
+const VIDEO_CONSTRAINTS: MediaTrackConstraints = {
+  facingMode: { ideal: 'environment' },
+  width:  { ideal: 1280 },
+  height: { ideal: 720 },
+}
 
 interface BarcodeScannerProps {
   onScan: (code: string) => void
   onClose: () => void
 }
 
-// ── Module-level generation counter ──────────────────────────────────────────
-// Survives React StrictMode's unmount/remount. Each new effect run gets a
-// unique generation; any in-flight async work from a previous generation
-// checks this before touching the DOM and bails out if it's stale.
-// Combined with reactStrictMode:false in next.config.ts this eliminates the
-// AbortError completely. The counter is the safety net for fast open/close.
 let _scanGen = 0
 
 export default function BarcodeScanner({ onScan, onClose }: BarcodeScannerProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
+  const streamRef = useRef<MediaStream | null>(null)
+  const scanControlsRef = useRef<{ stop: () => void } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [isSecure, setIsSecure] = useState(true)
   const [ready, setReady] = useState(false)
@@ -26,7 +28,6 @@ export default function BarcodeScanner({ onScan, onClose }: BarcodeScannerProps)
   const [scannedCode, setScannedCode] = useState<string | null>(null)
   const [manualCode, setManualCode] = useState('')
   const [showManual, setShowManual] = useState(false)
-  const controlsRef = useRef<IScannerControls | null>(null)
   const onScanRef = useRef(onScan)
   useEffect(() => { onScanRef.current = onScan }, [onScan])
 
@@ -42,53 +43,115 @@ export default function BarcodeScanner({ onScan, onClose }: BarcodeScannerProps)
       return
     }
 
-    // Claim a generation slot. Any previous in-flight start() with a different
-    // generation will see the mismatch and stop itself before touching the video.
     const myGen = ++_scanGen
     const mountId = myGen.toString(16).toUpperCase()
+    let rafId: number | null = null
     let isDetected = false
     console.log(`[Scanner #${mountId}] mount — gen=${myGen}`)
 
-    const codeReader = new BrowserMultiFormatReader()
+    function handleResult(code: string) {
+      if (isDetected || myGen !== _scanGen) return
+      isDetected = true
+      console.log(`[Scanner #${mountId}] ✅ barcode: "${code}"`)
+      setScannedCode(code)
+      setDetected(true)
+      if ('vibrate' in navigator) navigator.vibrate([100, 50, 100])
+      setTimeout(() => onScanRef.current(code), 800)
+    }
 
-    async function start() {
+    async function startScanner() {
+      if (!videoRef.current) return
+
       try {
-        if (!videoRef.current) { console.warn(`[Scanner #${mountId}] no videoRef`); return }
+        const stream = await navigator.mediaDevices.getUserMedia({ video: VIDEO_CONSTRAINTS })
+        if (myGen !== _scanGen) { stream.getTracks().forEach(t => t.stop()); return }
 
-        console.log(`[Scanner #${mountId}] calling decodeFromConstraints…`)
+        streamRef.current = stream
+        videoRef.current.srcObject = stream
+        await videoRef.current.play()
+        if (myGen !== _scanGen) return
 
-        // Let ZXing own the entire video lifecycle: getUserMedia → srcObject → play().
-        // We must NOT touch srcObject ourselves — any pre-assignment causes a second
-        // concurrent play() call that triggers "AbortError: interrupted by new load".
-        const controls = await codeReader.decodeFromConstraints(
-          { video: { facingMode: { ideal: 'environment' } } },
-          videoRef.current,
-          (result, err) => {
-            if (myGen !== _scanGen) return
-            if (result && !isDetected) {
-              isDetected = true
-              const code = result.getText()
-              console.log(`[Scanner #${mountId}] ✅ barcode: "${code}"`)
-              setScannedCode(code)
-              setDetected(true)
-              if ('vibrate' in navigator) navigator.vibrate([100, 50, 100])
-              controlsRef.current?.stop()
-              setTimeout(() => onScanRef.current(code), 800)
-            }
-            if (err && !(err instanceof NotFoundException) && (err as Error).name !== 'NotFoundException') {
-              console.debug(`[Scanner #${mountId}] ZXing:`, (err as Error).name)
-            }
+        setReady(true)
+
+        // ── Native BarcodeDetector (Chrome / Android / iOS 17.2+) ───────
+        // We verify it actually supports our formats before committing,
+        // because iOS Safari may expose the API but fail silently.
+        let useNative = false
+        if ('BarcodeDetector' in window) {
+          try {
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const supported: string[] = await (window as any).BarcodeDetector.getSupportedFormats()
+            console.log(`[Scanner #${mountId}] BarcodeDetector supported formats:`, supported)
+            useNative = supported.includes('ean_13')
+          } catch {
+            console.log(`[Scanner #${mountId}] BarcodeDetector.getSupportedFormats() failed`)
           }
-        )
+        }
 
-        if (myGen !== _scanGen) {
-          console.log(`[Scanner #${mountId}] stale after decode resolved — stopping`)
-          controls.stop()
+        if (useNative) {
+          console.log(`[Scanner #${mountId}] engine=BarcodeDetector`)
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const detector = new (window as any).BarcodeDetector({
+            formats: ['ean_13', 'ean_8', 'code_128', 'code_39', 'upc_a', 'upc_e'],
+          })
+          let nativeAttempts = 0
+          async function tickNative() {
+            if (myGen !== _scanGen || isDetected || !videoRef.current) return
+            try {
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              const results: any[] = await detector.detect(videoRef.current)
+              if (results.length > 0) { handleResult(results[0].rawValue as string); return }
+              nativeAttempts++
+            } catch (err) {
+              console.warn(`[Scanner #${mountId}] BarcodeDetector error:`, err)
+              nativeAttempts++
+            }
+            // If native hasn't found anything after ~5s (~30 frames), fall back to ZXing
+            if (nativeAttempts > 30) {
+              console.log(`[Scanner #${mountId}] BarcodeDetector not detecting — falling back to ZXing`)
+              startZXingLoop()
+              return
+            }
+            rafId = requestAnimationFrame(tickNative)
+          }
+          rafId = requestAnimationFrame(tickNative)
           return
         }
 
-        controlsRef.current = controls
-        console.log(`[Scanner #${mountId}] ✅ ZXing active — scanning`)
+        startZXingLoop()
+
+        function startZXingLoop() {
+          // ── ZXing rAF loop (iOS Safari + Firefox) ──────────────────────────
+          // Uses decodeFromCanvas which handles RGBA→luminance internally.
+          console.log(`[Scanner #${mountId}] engine=ZXing-rAF-canvas`)
+          const zxingReader = new BrowserMultiFormatReader()
+          const canvas = document.createElement('canvas')
+          const SCAN_W = 640
+          const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+          if (!ctx) return
+          let lastScan = 0
+
+          function tickZXing(ts: number) {
+            if (myGen !== _scanGen || isDetected || !videoRef.current) return
+            // Re-queue FIRST so the video render loop is never starved
+            rafId = requestAnimationFrame(tickZXing)
+            if (ts - lastScan < 200) return // scan at ~5 fps max
+            lastScan = ts
+            const vw = videoRef.current.videoWidth
+            const vh = videoRef.current.videoHeight
+            if (vw === 0 || vh === 0) return // waiting for first frame
+            const sw = SCAN_W
+            const sh = Math.round(vh * (sw / vw))
+            if (canvas.width !== sw) canvas.width = sw
+            if (canvas.height !== sh) canvas.height = sh
+            ctx.drawImage(videoRef.current, 0, 0, sw, sh)
+            try {
+              const result = zxingReader.decodeFromCanvas(canvas)
+              handleResult(result.getText())
+            } catch { /* NotFoundException — normal */ }
+          }
+          rafId = requestAnimationFrame(tickZXing)
+        }
 
       } catch (e: unknown) {
         if (myGen !== _scanGen) return
@@ -101,13 +164,16 @@ export default function BarcodeScanner({ onScan, onClose }: BarcodeScannerProps)
       }
     }
 
-    start()
+    startScanner()
 
     return () => {
       console.log(`[Scanner #${mountId}] cleanup`)
       _scanGen++
-      controlsRef.current?.stop()
-      controlsRef.current = null
+      if (rafId !== null) cancelAnimationFrame(rafId)
+      scanControlsRef.current?.stop()
+      scanControlsRef.current = null
+      streamRef.current?.getTracks().forEach(t => t.stop())
+      streamRef.current = null
       BrowserCodeReader.releaseAllStreams()
       if (videoRef.current) videoRef.current.srcObject = null
     }
@@ -117,12 +183,12 @@ export default function BarcodeScanner({ onScan, onClose }: BarcodeScannerProps)
   function handleManualSubmit() {
     const code = manualCode.trim()
     if (!code) return
-    controlsRef.current?.stop()
+    streamRef.current?.getTracks().forEach(t => t.stop())
     onScan(code)
   }
 
   return (
-    <div className="fixed inset-0 bg-black z-[100] flex flex-col">
+    <div className="fixed inset-0 bg-black z-100 flex flex-col">
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 bg-black/80 shrink-0">
         <div className="flex items-center gap-2">
