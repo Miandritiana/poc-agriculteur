@@ -117,7 +117,7 @@ async function pullParcelles() {
     // if (!res.ok) throw new Error(`Parcelles pull failed: ${res.status}`)
     const remote: import('./db').Parcelle[] = await res.json()
     await db.parcelles.bulkPut(remote.map(p => ({ ...p, synced: true })))
-    console.log(`Pulled ${remote.length} parcelles.`)
+    console.debug(`Pulled ${remote.length} parcelles.`)
   } catch (e) {
     console.error('Parcelles pull error:', e)
   }
@@ -129,7 +129,7 @@ async function pullInterventions() {
     // if (!res.ok) throw new Error(`Interventions pull failed: ${res.status}`)
     const remote: import('./db').Intervention[] = await res.json()
     await db.interventions.bulkPut(remote.map(i => ({ ...i, synced: true })))
-    console.log(`Pulled ${remote.length} interventions.`)
+    console.debug(`Pulled ${remote.length} interventions.`)
   } catch (e) {
     console.error('Interventions pull error:', e)
   }

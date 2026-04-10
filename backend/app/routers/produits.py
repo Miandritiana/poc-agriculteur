@@ -86,6 +86,26 @@ def get_produit_by_amm(amm: str):
         raise HTTPException(status_code=500, detail=str(e))
 
 
+# -- GET by GTIN (EAN barcode) --------------------------------------------
+@router.get("/gtin/{gtin}")
+def get_produit_by_gtin(gtin: str):
+    try:
+        supabase = get_supabase_client()
+        response = (
+            supabase.table("produits").select("*").eq("gtin", gtin).execute()
+        )
+        if not response.data:
+            raise HTTPException(
+                status_code=404, detail=f"Produit GTIN {gtin} non trouvé"
+            )
+        return response.data[0]
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(traceback.format_exc())
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 # -- GET by ID ------------------------------------------------------------
 @router.get("/{produit_id}")
 def get_produit(produit_id: str):

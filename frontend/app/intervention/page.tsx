@@ -5,7 +5,7 @@ import { useDexieQuery } from '@/hooks/use-dexie-query'
 import { db } from '@/lib/db'
 import { v4 as uuidv4 } from 'uuid'
 import BarcodeScannerDynamic from '@/components/BarcodeScannerDynamic'
-import { findByAMM, findByGTIN, searchByName, getCommonProduits, EphyProduit } from '@/lib/ephy-products'
+import { findByAMM, findByGTIN, findByAMMFromAPI, findByGTINFromAPI, searchByName, getCommonProduits, EphyProduit } from '@/lib/ephy-products'
 
 interface Parcelle {
   id?: string
@@ -48,22 +48,36 @@ export default function InterventionPage() {
   async function handleScan(code: string) {
     setShowScanner(false)
     setScanError(null)
-    
-    // 1. Try lookup by AMM (exact number)
+    console.log(`[Scan] code received: "${code}"`)
+
+    // 1. Try local IndexedDB first (fast, offline-capable)
     let found = await findByAMM(code)
-    
-    // 2. If not found, try lookup by GTIN (barcode EAN-13)
+    console.log(`[Scan] findByAMM("${code}"):`, found?.nom_commercial ?? 'not found')
     if (!found) {
       found = await findByGTIN(code)
+      console.log(`[Scan] findByGTIN("${code}"):`, found?.nom_commercial ?? 'not found')
+    }
+
+    // 2. If not in local cache, query the backend API directly
+    if (!found) {
+      console.log(`[Scan] not in local DB — querying API...`)
+      found = await findByAMMFromAPI(code)
+      console.log(`[Scan] API AMM lookup:`, found?.nom_commercial ?? 'not found')
+    }
+    if (!found) {
+      found = await findByGTINFromAPI(code)
+      console.log(`[Scan] API GTIN lookup:`, found?.nom_commercial ?? 'not found')
     }
 
     if (found) {
+      console.log(`[Scan] ✅ product found: ${found.nom_commercial} (AMM ${found.amm})`)
       setSelectedProduit(found)
       setDoseAppliquee(String(found.dose_homologuee))
       setStep('details')
     } else {
-      setScanError(`Code "${code}" non trouvé dans E-PHY. Recherchez manuellement.`)
-      setSearchQuery(code)
+      console.warn(`[Scan] ❌ no product found for code "${code}"`)
+      setScanError(code)
+      setSearchQuery('')
     }
   }
 
@@ -188,7 +202,32 @@ export default function InterventionPage() {
             </button>
 
             {scanError && (
-              <div className="bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-sm text-red-600 mb-3">{scanError}</div>
+              <div className="bg-orange-50 border border-orange-200 rounded-xl p-4 mb-4">
+                <div className="flex items-start gap-3">
+                  <span className="text-2xl shrink-0">🔍</span>
+                  <div className="flex-1 min-w-0">
+                    <p className="font-semibold text-orange-800 text-sm mb-1">Code scanné — produit non trouvé</p>
+                    <p className="font-mono text-xs bg-orange-100 text-orange-700 px-2 py-1 rounded mb-2 break-all">{scanError}</p>
+                    <p className="text-xs text-orange-600">
+                      Ce code n&apos;existe pas dans votre base E-PHY. Cherchez le produit par nom ci-dessous, ou ressayez.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex gap-2 mt-3">
+                  <button
+                    onClick={() => { setScanError(null); setShowScanner(true) }}
+                    className="flex-1 bg-orange-600 text-white text-xs font-medium py-2 rounded-lg"
+                  >
+                    📷 Rescanner
+                  </button>
+                  <button
+                    onClick={() => setScanError(null)}
+                    className="flex-1 bg-white border border-orange-300 text-orange-700 text-xs font-medium py-2 rounded-lg"
+                  >
+                    Ignorer
+                  </button>
+                </div>
+              </div>
             )}
 
             <input

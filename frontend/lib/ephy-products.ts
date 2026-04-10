@@ -10,7 +10,7 @@ const API_URL = '/api/backend'
  */
 export async function syncEphyWithBackend() {
   try {
-    console.log('[E-PHY] starting sync...')
+    console.debug('[E-PHY] starting sync...')
     const res = await fetch(`${API_URL}/produits`)
     if (!res.ok) {
       const errorText = await res.text().catch(() => 'No detail')
@@ -24,7 +24,7 @@ export async function syncEphyWithBackend() {
     }
 
     if (!products.length) {
-      console.log('[E-PHY] no products to sync')
+      console.debug('[E-PHY] no products to sync')
       return
     }
 
@@ -32,7 +32,7 @@ export async function syncEphyWithBackend() {
     await db.produits.bulkPut(
       products.map(p => ({ ...p, synced: true }))
     )
-    console.log(`[E-PHY] synced ${products.length} products into IndexedDB`)
+    console.debug(`[E-PHY] synced ${products.length} products into IndexedDB`)
   } catch (e) {
     console.error('[E-PHY] sync error:', e)
   }
@@ -46,6 +46,44 @@ export async function findByAMM(amm: string): Promise<EphyProduit | undefined> {
 /** Quick lookup by GTIN/EAN number (barcode scan result) */
 export async function findByGTIN(gtin: string): Promise<EphyProduit | undefined> {
   return await db.produits.where('gtin').equals(gtin.trim()).first()
+}
+
+/**
+ * Fallback: fetch product by AMM directly from the backend API.
+ * Used when the local Dexie cache is empty or not yet synced.
+ * Caches the result locally for subsequent lookups.
+ */
+export async function findByAMMFromAPI(amm: string): Promise<EphyProduit | undefined> {
+  try {
+    const res = await fetch(`${API_URL}/produits/amm/${encodeURIComponent(amm.trim())}`)
+    if (!res.ok) return undefined
+    const data: EphyProduit = await res.json()
+    if (data) {
+      await db.produits.put({ ...data, synced: true }).catch(() => {})
+    }
+    return data ?? undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Fallback: fetch product by GTIN/EAN directly from the backend API.
+ * Used when the local Dexie cache is empty or not yet synced.
+ * Caches the result locally for subsequent lookups.
+ */
+export async function findByGTINFromAPI(gtin: string): Promise<EphyProduit | undefined> {
+  try {
+    const res = await fetch(`${API_URL}/produits/gtin/${encodeURIComponent(gtin.trim())}`)
+    if (!res.ok) return undefined
+    const data: EphyProduit = await res.json()
+    if (data) {
+      await db.produits.put({ ...data, synced: true }).catch(() => {})
+    }
+    return data ?? undefined
+  } catch {
+    return undefined
+  }
 }
 
 /** Search by name or substance (partial, case-insensitive) */
@@ -63,4 +101,4 @@ export async function searchByName(query: string): Promise<EphyProduit[]> {
 /** Get top common products for initial display */
 export async function getCommonProduits(): Promise<EphyProduit[]> {
   return await db.produits.limit(10).toArray()
-}
+}

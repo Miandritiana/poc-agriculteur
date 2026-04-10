@@ -87,7 +87,10 @@ const pwaConfig = withPWA({
 const BACKEND_URL = process.env.BACKEND_URL || 'http://127.0.0.1:8000'
 
 const nextConfig: NextConfig = {
-  reactStrictMode: true,
+  // StrictMode intentionally double-mounts effects in dev. Camera/MediaStream APIs
+  // cannot survive this: both mounts call getUserMedia concurrently, both try to
+  // call play() on the same <video> element → AbortError. Disable for media compat.
+  reactStrictMode: false,
   turbopack: {},
   logging: {
     fetches: {
