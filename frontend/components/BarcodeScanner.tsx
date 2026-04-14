@@ -132,7 +132,7 @@ export default function BarcodeScanner({ onScan, onClose }: BarcodeScannerProps)
       }
 
       try {
-        const { scanRGBABuffer, getDefaultScanner, ZBarSymbolType, ZBarConfigType } =
+        const { scanImageData, getDefaultScanner, ZBarSymbolType, ZBarConfigType } =
           await import('@undecaf/zbar-wasm')
 
         const FORMAT_MAP: Record<string, number[]> = {
@@ -161,9 +161,7 @@ export default function BarcodeScanner({ onScan, onClose }: BarcodeScannerProps)
             const ctx = offscreen.getContext('2d') as OffscreenCanvasRenderingContext2D
             ctx.drawImage(video, 0, 0)
             const imgData = ctx.getImageData(0, 0, offscreen.width, offscreen.height)
-            const symbols = await scanRGBABuffer(
-              imgData.data, imgData.width, imgData.height, zbScanner
-            )
+            const symbols = await scanImageData(imgData, zbScanner)
             return symbols.map(s => ({ rawValue: s.decode() }))
           },
         } satisfies Detector
@@ -235,6 +233,7 @@ export default function BarcodeScanner({ onScan, onClose }: BarcodeScannerProps)
       }
 
       if (myGen !== _scanGen) return
+      const det = detector  // rebind so TypeScript knows it's non-null inside tick()
 
       // ── Step 4: scan loop ──────────────────────────────────────────────
       //
@@ -258,7 +257,7 @@ export default function BarcodeScanner({ onScan, onClose }: BarcodeScannerProps)
         }
 
         try {
-          const results = await detector.detect(v)
+          const results = await det.detect(v)
           consecutiveErrors = 0   // successful call resets error streak
           if (results.length > 0) {
             handleResult(results[0].rawValue)
