@@ -16,25 +16,38 @@ interface SaveModalState {
 const EXPLOITATION_ID = 'poc-exploit'
 const USER_ID = 'default-user'
 
-// Multiple tile sources as fallback
 const TILE_SOURCES = [
   'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
   'https://a.tile.openstreetmap.org/{z}/{x}/{y}.png',
   'https://b.tile.openstreetmap.org/{z}/{x}/{y}.png',
 ]
 
+type Phase = 'idle' | 'drawing' | 'editing'
+
 export default function MapPage() {
   const mapContainer = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
   const drawRef = useRef<MapboxDraw | null>(null)
+
   const [status, setStatus] = useState<'idle' | 'loading' | 'error'>('idle')
   const [modal, setModal] = useState<SaveModalState>({ open: false, geojson: null, surface_ha: 0 })
   const [nom, setNom] = useState('')
   const [culture, setCulture] = useState('')
-  const [drawMode, setDrawMode] = useState(false)
+  const [phase, setPhase] = useState<Phase>('idle')
+  const [drawPointCount, setDrawPointCount] = useState(0)
   const [saved, setSaved] = useState(false)
   const [satellite, setSatellite] = useState(false)
   const [mapLoaded, setMapLoaded] = useState(false)
+
+  // Refs to keep event handlers in sync without stale closures
+  const drawPointCountRef = useRef(0)
+  const phaseRef = useRef<Phase>('idle')
+
+  const setPhaseSync = (p: Phase) => {
+    phaseRef.current = p
+    setPhase(p)
+  }
+
   const loadSavedParcelles = useCallback(async (map: MapLibreMap) => {
     const parcelles = await db.parcelles.toArray()
     const features = parcelles
@@ -53,10 +66,7 @@ export default function MapPage() {
       if (!res.ok) throw new Error(`WFS ${res.status}`)
       const geojson = await res.json()
       const currentMap = mapRef.current
-      if (!currentMap || !currentMap.isStyleLoaded()) {
-        setStatus('idle')
-        return
-      }
+      if (!currentMap || !currentMap.isStyleLoaded()) { setStatus('idle'); return }
       const src = currentMap.getSource('rpg-parcels') as unknown as { setData: (data: FeatureCollection) => void }
       src?.setData(geojson)
       setStatus('idle')
@@ -81,20 +91,6 @@ export default function MapPage() {
 
   useEffect(() => {
     let map: MapLibreMap | undefined
-    let draw: MapboxDraw | undefined
-
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Backspace' || e.key === 'Delete') {
-        // Double guard: ref check and ensure tool is still active
-        if (drawRef.current && mapRef.current) {
-          try {
-            drawRef.current.trash()
-          } catch (err) {
-            console.warn('Draw trash failed', err)
-          }
-        }
-      }
-    }
 
     async function initMap() {
       const maplibregl = (await import('maplibre-gl')).default
@@ -145,12 +141,11 @@ export default function MapPage() {
         clickTolerance: 15,
       })
 
-      // Store in ref to allow cleanup even if initMap finishes late
       mapRef.current = map
 
-      draw = new MapboxDraw({
+      const draw = new MapboxDraw({
         displayControlsDefault: false,
-        controls: { polygon: true, trash: true },
+        controls: {},
         defaultMode: 'simple_select',
         styles: DRAW_STYLES,
       })
@@ -169,7 +164,6 @@ export default function MapPage() {
       map.on('load', () => {
         setMapLoaded(true)
 
-        // Show saved parcelles from IndexedDB in blue
         map?.addSource('saved-parcelles', {
           type: 'geojson',
           data: { type: 'FeatureCollection', features: [] },
@@ -187,7 +181,6 @@ export default function MapPage() {
           paint: { 'line-color': '#1d4ed8', 'line-width': 2 },
         })
 
-        // IGN RPG parcelles (green)
         map?.addSource('rpg-parcels', {
           type: 'geojson',
           data: { type: 'FeatureCollection', features: [] },
@@ -205,11 +198,21 @@ export default function MapPage() {
           paint: { 'line-color': '#15803d', 'line-width': 2 },
         })
 
-        const handleRPGClick = (e: { point?: { x: number, y: number } }) => {
+        // Track clicks to count polygon points during drawing
+        map?.on('click', (e) => {
           if (!map || !e.point) return
-          // Skip if draw tool is in an active drawing mode
-          const currentMode = drawRef.current?.getMode()
-          if (currentMode && currentMode !== 'simple_select' && currentMode !== 'direct_select') return
+          const mode = drawRef.current?.getMode()
+
+          if (mode === 'draw_polygon') {
+            const count = drawPointCountRef.current + 1
+            drawPointCountRef.current = count
+            setDrawPointCount(count)
+            return
+          }
+
+          // RPG parcel click — only in neutral modes
+          if (mode !== 'simple_select' && mode !== 'direct_select') return
+          if (phaseRef.current === 'drawing') return
 
           const features = map.queryRenderedFeatures([e.point.x, e.point.y], { layers: ['rpg-fill'] })
           const feature = features?.[0]
@@ -217,78 +220,91 @@ export default function MapPage() {
 
           const props = feature.properties as { SURF_PARC?: string }
           let surface = props.SURF_PARC ? parseFloat(props.SURF_PARC) / 10000 : 0
-          
-          if (surface === 0 && feature.geometry) {
-            surface = computeArea(feature.geometry as Geometry)
-          }
-
+          if (surface === 0 && feature.geometry) surface = computeArea(feature.geometry as Geometry)
           setModal({ open: true, geojson: feature.geometry as Geometry, surface_ha: Math.round(surface * 100) / 100 })
-        }
+        })
 
-        map?.on('click', handleRPGClick)
-        map?.on('touchstart', handleRPGClick)
+        map?.on('touchstart', (e) => {
+          if (!map || !e.point) return
+          const mode = drawRef.current?.getMode()
+          if (mode !== 'simple_select' && mode !== 'direct_select') return
+          if (phaseRef.current === 'drawing') return
+
+          const features = map.queryRenderedFeatures([e.point.x, e.point.y], { layers: ['rpg-fill'] })
+          const feature = features?.[0]
+          if (!feature) return
+
+          const props = feature.properties as { SURF_PARC?: string }
+          let surface = props.SURF_PARC ? parseFloat(props.SURF_PARC) / 10000 : 0
+          if (surface === 0 && feature.geometry) surface = computeArea(feature.geometry as Geometry)
+          setModal({ open: true, geojson: feature.geometry as Geometry, surface_ha: Math.round(surface * 100) / 100 })
+        })
 
         map?.on('mouseenter', 'rpg-fill', () => {
           const canvas = map?.getCanvas()
-          if (canvas) canvas.style.cursor = 'pointer'
+          if (canvas && drawRef.current?.getMode() === 'simple_select') canvas.style.cursor = 'pointer'
         })
         map?.on('mouseleave', 'rpg-fill', () => {
           const canvas = map?.getCanvas()
           if (canvas) canvas.style.cursor = ''
         })
 
-        // Load saved parcelles
         if (map) loadSavedParcelles(map)
-
-        // Load initial RPG data if we start zoomed in
         if (map && map.getZoom() >= 13) fetchRPG(map)
-
-        // Only start listening for moveend AFTER sources are registered
         map?.on('moveend', () => {
           if (map && map.getZoom() >= 13 && map.isStyleLoaded()) fetchRPG(map)
         })
       })
 
-
-      const updateArea = (e: { features?: Array<{ geometry: Geometry }> }) => {
-        const feature = e.features?.[0]
-        if (!feature) return
-        const area = computeArea(feature.geometry)
-        setModal(prev => ({ ...prev, geojson: feature.geometry, surface_ha: Math.round(area * 100) / 100 }))
-      }
-
+      // Polygon completed (double-click or our finishDrawing button)
       map.on('draw.create', (e) => {
-        const feature = (e as unknown as { features: Array<{ id: string, geometry: Geometry }> }).features?.[0]
+        const feature = (e as unknown as { features: Array<{ id: string; geometry: Geometry }> }).features?.[0]
         if (!feature) return
+
+        drawPointCountRef.current = 0
+        setDrawPointCount(0)
+
         const area = computeArea(feature.geometry)
         setModal({ open: true, geojson: feature.geometry, surface_ha: Math.round(area * 100) / 100 })
-        
-        // Use timeout to ensure the drawing tool has finished its internal 'create' state 
-        // before we force it into 'direct_select'. This prevents rendering glitches.
+        setPhaseSync('editing')
+
+        // Switch to direct_select so user can drag vertices and click midpoints
         setTimeout(() => {
           if (drawRef.current) {
             drawRef.current.changeMode('direct_select', { featureId: feature.id })
           }
         }, 50)
-        setDrawMode(false)
       })
 
-      map.on('draw.update', updateArea)
+      // Live area update as user drags vertices
+      map.on('draw.update', (e) => {
+        const feature = e.features?.[0]
+        if (!feature) return
+        const area = computeArea(feature.geometry)
+        setModal(prev => ({ ...prev, geojson: feature.geometry, surface_ha: Math.round(area * 100) / 100 }))
+      })
 
       map.on('draw.selectionchange', (e) => {
         const feature = e.features?.[0]
-        if (feature && feature.geometry) {
+        if (feature?.geometry) {
           const area = computeArea(feature.geometry)
-          setModal({ open: true, geojson: feature.geometry, surface_ha: Math.round(area * 100) / 100 })
+          setModal(prev => ({ ...prev, open: true, geojson: feature.geometry, surface_ha: Math.round(area * 100) / 100 }))
         }
       })
 
-      window.addEventListener('keydown', handleKey)
+      // Sync state if user presses Escape to cancel drawing
+      map.on('draw.modechange', (e: { mode: string }) => {
+        if (e.mode === 'simple_select' && phaseRef.current === 'drawing') {
+          // Escape was pressed during drawing — reset
+          drawPointCountRef.current = 0
+          setDrawPointCount(0)
+          setPhaseSync('idle')
+        }
+      })
     }
 
     initMap()
-    return () => { 
-      window.removeEventListener('keydown', handleKey)
+    return () => {
       if (mapRef.current) {
         mapRef.current.remove()
         mapRef.current = null
@@ -318,7 +334,6 @@ export default function MapPage() {
       created_at: new Date().toISOString(),
       synced: false,
     })
-    // Refresh blue parcelles on map
     if (mapRef.current) loadSavedParcelles(mapRef.current)
     if (drawRef.current) drawRef.current.deleteAll()
     setSaved(true)
@@ -326,24 +341,52 @@ export default function MapPage() {
     setModal({ open: false, geojson: null, surface_ha: 0 })
     setNom('')
     setCulture('')
+    setPhaseSync('idle')
   }
 
-  function toggleDraw() {
+  function startDrawing() {
     if (!drawRef.current) return
-    if (!drawMode) {
-      // Clear previous unsaved drawings and start fresh
-      drawRef.current.deleteAll()
-      setModal({ open: false, geojson: null, surface_ha: 0 })
-      drawRef.current.changeMode('draw_polygon')
-      setDrawMode(true)
-    } else {
-      drawRef.current.changeMode('simple_select')
-      setDrawMode(false)
-    }
+    drawRef.current.deleteAll()
+    setModal({ open: false, geojson: null, surface_ha: 0 })
+    setNom('')
+    setCulture('')
+    drawPointCountRef.current = 0
+    setDrawPointCount(0)
+    setPhaseSync('drawing')
+    drawRef.current.changeMode('draw_polygon')
+  }
+
+  function finishDrawing() {
+    if (!drawRef.current || drawPointCountRef.current < 3) return
+    // Calling changeMode('simple_select') while in draw_polygon with a valid polygon
+    // triggers MapboxDraw's onStop → fires draw.create automatically
+    drawRef.current.changeMode('simple_select')
+  }
+
+  function undoLastPoint() {
+    if (!drawRef.current || drawRef.current.getMode() !== 'draw_polygon') return
+    if (drawPointCountRef.current === 0) return
+    // In draw_polygon mode, trash() removes the last placed vertex
+    drawRef.current.trash()
+    const count = drawPointCountRef.current - 1
+    drawPointCountRef.current = count
+    setDrawPointCount(count)
+  }
+
+  function cancelAll() {
+    if (!drawRef.current) return
+    drawRef.current.deleteAll()
+    try { drawRef.current.changeMode('simple_select') } catch { /* ignore */ }
+    drawPointCountRef.current = 0
+    setDrawPointCount(0)
+    setPhaseSync('idle')
+    setModal({ open: false, geojson: null, surface_ha: 0 })
+    setNom('')
+    setCulture('')
   }
 
   return (
-    <div className="relative w-full h-[calc(100vh-56px)]">
+    <div className="relative w-full h-[calc(100vh-112px)] md:h-[calc(100vh-56px)]">
       <div ref={mapContainer} className="w-full h-full" />
 
       {/* Layer toggle */}
@@ -357,14 +400,14 @@ export default function MapPage() {
       {/* IGN RPG button */}
       <button
         onClick={() => mapRef.current && fetchRPG(mapRef.current)}
-        className="absolute bottom-32 right-4 bg-white px-3 py-1.5 rounded-lg shadow text-xs font-medium text-gray-700 z-10"
+        className="absolute top-4 left-28 bg-white px-3 py-1.5 rounded-lg shadow text-xs font-medium text-gray-700 z-10"
       >
         🌾 IGN parcelles
       </button>
 
       {status === 'loading' && (
         <div className="absolute top-14 left-4 bg-white px-3 py-1 rounded shadow text-xs text-gray-600 z-10">
-          Chargement RPG...
+          Chargement RPG…
         </div>
       )}
       {status === 'error' && (
@@ -373,94 +416,153 @@ export default function MapPage() {
         </div>
       )}
 
-      <div className="absolute bottom-20 left-4 flex gap-2 z-10">
-        <button
-          onClick={toggleDraw}
-          className={`px-4 py-2 rounded-lg shadow text-sm font-medium ${
-            drawMode ? 'bg-orange-500 text-white' : 'bg-white text-gray-700'
-          }`}
-        >
-          {drawMode ? '✏️ Terminer' : '✏️ Dessiner parcelle'}
-        </button>
-
-        {drawMode && (
-          <>
-            <button
-              onClick={() => drawRef.current?.trash()}
-              className="bg-white text-gray-700 px-4 py-2 rounded-lg shadow text-sm font-medium border border-gray-100 hover:bg-gray-50"
-            >
-              ↩️ Annuler point
-            </button>
-            <button
-              onClick={() => {
-                drawRef.current?.deleteAll()
-                drawRef.current?.changeMode('simple_select')
-                setDrawMode(false)
-              }}
-              className="bg-white text-red-600 px-4 py-2 rounded-lg shadow text-sm font-medium border border-red-100 hover:bg-red-50"
-            >
-              Tout effacer
-            </button>
-          </>
-        )}
-      </div>
-
-      <div className="absolute bottom-10 left-4 text-xs text-white bg-black/50 px-2 py-1 rounded z-10">
-        Zoom 13+ pour parcelles RPG
-      </div>
-
-      {saved && (
-        <div className="absolute top-4 left-1/2 -translate-x-1/2 bg-green-600 text-white px-4 py-2 rounded-lg shadow z-20 text-sm">
-          ✅ Parcelle enregistree
+      {/* Instruction banner — drawing */}
+      {phase === 'drawing' && (
+        <div className="absolute top-2 left-1/2 -translate-x-1/2 bg-black/75 text-white px-3 py-1.5 rounded-full text-xs z-10 whitespace-nowrap pointer-events-none">
+          {drawPointCount === 0 && 'Touchez pour poser le 1er point'}
+          {drawPointCount === 1 && '1 point — continuez'}
+          {drawPointCount === 2 && '2 points — encore un minimum'}
+          {drawPointCount >= 3 && `${drawPointCount} points — Terminer ou continuer`}
         </div>
       )}
 
-      {modal.open && (
-        <div className="absolute top-4 left-4 right-4 md:left-auto md:right-4 md:w-80 bg-white rounded-xl shadow-2xl p-6 z-20 border border-gray-100 transition-all duration-300">
-          <div className="w-full">
-            <h2 className="text-lg font-semibold mb-1 text-gray-900">Enregistrer la parcelle</h2>
-            <p className="text-sm text-gray-500 mb-4">Surface : ~{modal.surface_ha} ha</p>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Nom</label>
-            <input
-              className="w-full border rounded-lg px-3 py-2 mb-3 text-sm text-gray-900 bg-white placeholder:text-gray-400"
-              placeholder="Ex: Parcelle Nord"
-              value={nom}
-              onChange={e => setNom(e.target.value)}
-            />
-            <label className="block text-sm font-medium text-gray-700 mb-1">Culture</label>
-            <select
-              className="w-full border rounded-lg px-3 py-2 mb-4 text-sm text-gray-900 bg-white"
-              value={culture}
-              onChange={e => setCulture(e.target.value)}
+      {/* Instruction banner — editing */}
+      {phase === 'editing' && (
+        <div className="absolute top-2 left-1/2 -translate-x-1/2 bg-black/75 text-white px-3 py-1.5 rounded-full text-xs z-10 whitespace-nowrap pointer-events-none">
+          Glissez les sommets · Points médians = ajouter
+        </div>
+      )}
+
+      {/* Bottom action bar — sits just above the map bottom edge (mobile nav already excluded from map height) */}
+      <div className="absolute bottom-3 left-0 right-0 px-4 z-10 flex justify-center">
+        {phase === 'idle' && (
+          <button
+            onClick={startDrawing}
+            className="bg-green-600 text-white px-6 py-3 rounded-xl shadow-lg text-sm font-semibold active:scale-95 transition-transform"
+          >
+            ✏️ Dessiner une parcelle
+          </button>
+        )}
+
+        {phase === 'drawing' && (
+          <div className="flex gap-2 flex-wrap justify-center">
+            <button
+              onClick={cancelAll}
+              className="bg-white text-red-600 border border-red-200 px-4 py-3 rounded-xl shadow text-sm font-medium active:scale-95 transition-transform"
             >
-              <option value="">-- Selectionner --</option>
-              <option value="ble tendre">Ble tendre</option>
-              <option value="mais">Mais</option>
-              <option value="colza">Colza</option>
-              <option value="orge">Orge</option>
-              <option value="tournesol">Tournesol</option>
-              <option value="prairie">Prairie</option>
-              <option value="autre">Autre</option>
-            </select>
-            <div className="flex gap-3">
+              ✕ Annuler
+            </button>
+            {drawPointCount > 0 && (
               <button
-                onClick={() => {
-                  setModal({ open: false, geojson: null, surface_ha: 0 })
-                  drawRef.current?.deleteAll()
-                  setDrawMode(false)
-                }}
-                className="flex-1 border rounded-lg py-2 text-sm text-gray-600 hover:bg-gray-50 transition-colors"
+                onClick={undoLastPoint}
+                className="bg-white text-gray-700 border border-gray-200 px-4 py-3 rounded-xl shadow text-sm font-medium active:scale-95 transition-transform"
               >
-                Annuler
+                ↩ Défaire
               </button>
-              <button
-                onClick={handleSave}
-                disabled={!nom || !culture}
-                className="flex-1 bg-green-600 text-white rounded-lg py-2 text-sm font-medium disabled:opacity-50 hover:bg-green-700 transition-colors"
-              >
-                Enregistrer
-              </button>
+            )}
+            <button
+              onClick={finishDrawing}
+              disabled={drawPointCount < 3}
+              className="bg-orange-500 disabled:bg-gray-300 disabled:text-gray-500 text-white px-6 py-3 rounded-xl shadow-lg text-sm font-semibold active:scale-95 transition-transform"
+            >
+              ✓ Terminer{drawPointCount >= 3 ? ` (${drawPointCount} pts)` : ''}
+            </button>
+          </div>
+        )}
+
+        {phase === 'editing' && (
+          <div className="flex gap-2">
+            <button
+              onClick={cancelAll}
+              className="bg-white text-gray-600 border border-gray-200 px-4 py-3 rounded-xl shadow text-sm font-medium active:scale-95 transition-transform"
+            >
+              ✕ Annuler
+            </button>
+            <button
+              onClick={startDrawing}
+              className="bg-white text-gray-700 border border-gray-200 px-4 py-3 rounded-xl shadow text-sm font-medium active:scale-95 transition-transform"
+            >
+              ↩ Recommencer
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Zoom hint — above the action bar */}
+      <div className="absolute bottom-16 left-4 text-xs text-white bg-black/50 px-2 py-1 rounded z-10 pointer-events-none">
+        Zoom 13+ pour parcelles RPG
+      </div>
+
+      {/* Save success toast */}
+      {saved && (
+        <div className="absolute top-4 left-1/2 -translate-x-1/2 bg-green-600 text-white px-4 py-2 rounded-lg shadow z-20 text-sm pointer-events-none">
+          ✅ Parcelle enregistrée
+        </div>
+      )}
+
+      {/* Save panel — top of map on mobile (below banners), right panel on desktop */}
+      {modal.open && (
+        <div className="absolute top-[6.5rem] md:top-14 left-4 right-4 md:left-auto md:right-4 md:w-80 bg-white rounded-xl shadow-2xl p-4 md:p-5 z-20 border border-gray-100">
+          <div className="flex items-center justify-between mb-1">
+            <div>
+              <h2 className="text-sm font-semibold text-gray-900">Enregistrer la parcelle</h2>
+              <p className="text-xs text-gray-500">
+                ~<span className="font-medium text-gray-700">{modal.surface_ha} ha</span>
+                {phase === 'editing' && <span className="text-orange-500 ml-1">· ajustez si besoin</span>}
+              </p>
             </div>
+            <button
+              onClick={cancelAll}
+              className="text-gray-400 hover:text-gray-600 text-xl leading-none ml-2 p-1"
+              aria-label="Fermer"
+            >
+              ×
+            </button>
+          </div>
+
+          <div className="mt-2 space-y-2">
+            <div>
+              <label className="block text-xs font-medium text-gray-600 mb-0.5">Nom</label>
+              <input
+                className="w-full border rounded-lg px-3 py-1.5 text-sm text-gray-900 bg-white placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500"
+                placeholder="Ex : Parcelle Nord"
+                value={nom}
+                onChange={e => setNom(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-gray-600 mb-0.5">Culture</label>
+              <select
+                className="w-full border rounded-lg px-3 py-1.5 text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-green-500"
+                value={culture}
+                onChange={e => setCulture(e.target.value)}
+              >
+                <option value="">— Sélectionner —</option>
+                <option value="ble tendre">Blé tendre</option>
+                <option value="mais">Maïs</option>
+                <option value="colza">Colza</option>
+                <option value="orge">Orge</option>
+                <option value="tournesol">Tournesol</option>
+                <option value="prairie">Prairie</option>
+                <option value="autre">Autre</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="flex gap-2 mt-3">
+            <button
+              onClick={cancelAll}
+              className="flex-1 border rounded-lg py-1.5 text-sm text-gray-600 hover:bg-gray-50 transition-colors"
+            >
+              Annuler
+            </button>
+            <button
+              onClick={handleSave}
+              disabled={!nom || !culture}
+              className="flex-1 bg-green-600 text-white rounded-lg py-1.5 text-sm font-medium disabled:opacity-40 hover:bg-green-700 transition-colors"
+            >
+              Enregistrer
+            </button>
           </div>
         </div>
       )}

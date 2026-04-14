@@ -2,6 +2,8 @@
 // Fixes: "Expression name must be a string, but found number instead"
 // The default MapboxDraw styles use ["match",...,number] for line-dasharray
 // which MapLibre rejects. We replace them with ["literal",[...]] syntax.
+//
+// Vertex / midpoint sizes are intentionally large for mobile touch usability.
 
 export const DRAW_STYLES = [
   // Polygon fill — inactive
@@ -16,7 +18,7 @@ export const DRAW_STYLES = [
     id: 'gl-draw-polygon-fill-active',
     type: 'fill',
     filter: ['all', ['==', 'active', 'true'], ['==', '$type', 'Polygon']],
-    paint: { 'fill-color': '#16a34a', 'fill-outline-color': '#16a34a', 'fill-opacity': 0.2 },
+    paint: { 'fill-color': '#f97316', 'fill-outline-color': '#f97316', 'fill-opacity': 0.15 },
   },
   // Polygon stroke — inactive
   {
@@ -58,52 +60,59 @@ export const DRAW_STYLES = [
       'line-dasharray': ['literal', [0.2, 2]],
     },
   },
-  // Vertex point halo
+  // Vertex halo — large for easy touch grabbing
   {
     id: 'gl-draw-polygon-and-line-vertex-halo-active',
     type: 'circle',
     filter: ['all', ['==', 'meta', 'vertex'], ['==', '$type', 'Point'], ['!=', 'mode', 'static']],
-    paint: { 'circle-radius': 9, 'circle-color': '#fff' },
+    paint: { 'circle-radius': 16, 'circle-color': '#fff', 'circle-opacity': 0.9 },
   },
-  // Vertex point
+  // Vertex dot
   {
     id: 'gl-draw-polygon-and-line-vertex-active',
     type: 'circle',
     filter: ['all', ['==', 'meta', 'vertex'], ['==', '$type', 'Point'], ['!=', 'mode', 'static']],
-    paint: { 'circle-radius': 6, 'circle-color': '#f97316' },
+    paint: { 'circle-radius': 10, 'circle-color': '#f97316' },
   },
-  // Midpoint
+  // Midpoint halo — visible but softer
+  {
+    id: 'gl-draw-polygon-midpoint-halo',
+    type: 'circle',
+    filter: ['all', ['==', '$type', 'Point'], ['==', 'meta', 'midpoint']],
+    paint: { 'circle-radius': 10, 'circle-color': '#fff', 'circle-opacity': 0.7 },
+  },
+  // Midpoint dot — larger than default for mobile
   {
     id: 'gl-draw-polygon-midpoint',
     type: 'circle',
     filter: ['all', ['==', '$type', 'Point'], ['==', 'meta', 'midpoint']],
-    paint: { 'circle-radius': 3, 'circle-color': '#f97316', 'circle-opacity': 0.5 },
+    paint: { 'circle-radius': 6, 'circle-color': '#f97316', 'circle-opacity': 0.8 },
   },
   // Point — inactive
   {
     id: 'gl-draw-point-point-stroke-inactive',
     type: 'circle',
     filter: ['all', ['==', 'active', 'false'], ['==', '$type', 'Point'], ['==', 'meta', 'feature'], ['!=', 'mode', 'static']],
-    paint: { 'circle-radius': 5, 'circle-opacity': 1, 'circle-color': '#fff' },
+    paint: { 'circle-radius': 7, 'circle-opacity': 1, 'circle-color': '#fff' },
   },
   {
     id: 'gl-draw-point-inactive',
     type: 'circle',
     filter: ['all', ['==', 'active', 'false'], ['==', '$type', 'Point'], ['==', 'meta', 'feature'], ['!=', 'mode', 'static']],
-    paint: { 'circle-radius': 3, 'circle-color': '#16a34a' },
+    paint: { 'circle-radius': 5, 'circle-color': '#16a34a' },
   },
   // Point — active
   {
     id: 'gl-draw-point-stroke-active',
     type: 'circle',
     filter: ['all', ['==', '$type', 'Point'], ['==', 'active', 'true'], ['!=', 'meta', 'midpoint']],
-    paint: { 'circle-radius': 7, 'circle-color': '#fff' },
+    paint: { 'circle-radius': 10, 'circle-color': '#fff' },
   },
   {
     id: 'gl-draw-point-active',
     type: 'circle',
     filter: ['all', ['==', '$type', 'Point'], ['!=', 'meta', 'midpoint'], ['==', 'active', 'true']],
-    paint: { 'circle-radius': 5, 'circle-color': '#16a34a' },
+    paint: { 'circle-radius': 7, 'circle-color': '#f97316' },
   },
   // Static
   {
