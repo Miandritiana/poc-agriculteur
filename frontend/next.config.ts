@@ -91,13 +91,35 @@ const nextConfig: NextConfig = {
   // cannot survive this: both mounts call getUserMedia concurrently, both try to
   // call play() on the same <video> element → AbortError. Disable for media compat.
   reactStrictMode: false,
-  turbopack: {},
+  // Required for @undecaf/zbar-wasm:
+  //   dist/main.js is the Node.js ESM build — it has a static `import("module")`
+  //   / `require("fs")` inside an `if (isNode)` guard.  Those branches are dead
+  //   code in the browser (process.versions.node is undefined), but webpack/
+  //   TurboPack still try to resolve the specifiers statically at bundle time.
+  //   `resolve.fallback: { module: false }` tells webpack to replace the import
+  //   with an empty stub so the bundle succeeds; at runtime the Node.js branch
+  //   is never entered so the stub is never actually used.
+  //   asyncWebAssembly is needed for the WASM binary referenced by zbar-wasm.
+  webpack: (config, { isServer }) => {
+    if (!isServer) {
+      config.experiments = { ...config.experiments, asyncWebAssembly: true }
+      config.resolve.fallback = {
+        ...config.resolve.fallback,
+        // Node.js built-ins used by zbar-wasm's Node.js code path — dead code in browser
+        module: false,
+        fs: false,
+        path: false,
+        url: false,
+      }
+    }
+    return config
+  },
   logging: {
     fetches: {
       fullUrl: true,
     },
   },
-  allowedDevOrigins: ['192.168.88.99', '192.168.0.103', 'localhost:3000', '*.ngrok-free.dev', '*.ngrok.io'],
+  allowedDevOrigins: ['192.168.88.99', '192.168.0.103', 'localhost:3000', '*.ngrok-free.dev', '*.ngrok.io', '*.ngrok-free.app'],
   // ↑ wildcard covers any ngrok tunnel (free tier changes subdomain each session)
   async rewrites() {
     return [
