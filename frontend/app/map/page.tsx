@@ -438,7 +438,7 @@ export default function MapPage() {
         {phase === 'idle' && (
           <button
             onClick={startDrawing}
-            className="bg-green-600 text-white px-6 py-3 rounded-xl shadow-lg text-sm font-semibold active:scale-95 transition-transform"
+            className="bg-green-600 text-white px-6 py-3 mb-5 rounded-xl shadow-lg text-sm font-semibold active:scale-95 transition-transform"
           >
             ✏️ Dessiner une parcelle
           </button>
